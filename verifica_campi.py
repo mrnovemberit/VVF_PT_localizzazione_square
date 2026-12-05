@@ -53,6 +53,63 @@ CAMPI_ATTESI = {
 }
 
 
+# Layer facoltativo dei percorsi stradali (ARCGIS_PERCORSI_LAYER_URL), a linee.
+CAMPI_PERCORSI = {
+    "Chiave_percorso": (("esriFieldTypeString",), 100),
+    "Chiave": (("esriFieldTypeString",), 50),
+    "Sede": (("esriFieldTypeString",), 10),
+    "Squadra_mezzo": (("esriFieldTypeString",), 100),
+    "Durata_min": (("esriFieldTypeDouble",), None),
+    "Distanza_km": (("esriFieldTypeDouble",), None),
+    "Ora_uscita": (("esriFieldTypeDate",), None),
+    "Ultimo_agg": (("esriFieldTypeDate",), None),
+}
+
+
+def verifica_layer_percorsi(layer_url):
+    """Stesso controllo del layer principale, per il layer a linee dei percorsi."""
+    definizione = descrivi_layer(layer_url)
+    sul_layer = {c["name"]: c for c in definizione.get("fields", [])}
+    problemi = []
+
+    print("\nLayer percorsi: {}".format(definizione.get("name", "?")))
+    print("Geometria: {}".format(definizione.get("geometryType", "?")))
+
+    if definizione.get("geometryType") != "esriGeometryPolyline":
+        problemi.append("Il layer dei percorsi non è di tipo Linea")
+
+    capacita = definizione.get("capabilities", "")
+    for necessaria in ("Create", "Update", "Delete"):
+        if necessaria not in capacita:
+            problemi.append(
+                "Percorsi: modifica non abilitata, manca '{}' fra le capacità ({})".format(
+                    necessaria, capacita or "nessuna"
+                )
+            )
+
+    for nome, (tipi_ammessi, lunghezza_minima) in CAMPI_PERCORSI.items():
+        campo = sul_layer.get(nome)
+        if campo is None:
+            simile = [n for n in sul_layer if n.lower() == nome.lower()]
+            problemi.append(
+                "Percorsi: campo '{}' scritto come '{}', va rinominato".format(nome, simile[0])
+                if simile else "Percorsi: campo '{}' mancante".format(nome)
+            )
+        elif campo["type"] not in tipi_ammessi:
+            problemi.append(
+                "Percorsi: campo '{}' di tipo {}, atteso {}".format(
+                    nome, campo["type"], " o ".join(tipi_ammessi)
+                )
+            )
+        elif lunghezza_minima and (campo.get("length") or 0) < lunghezza_minima:
+            problemi.append(
+                "Percorsi: campo '{}' lungo {}, servono almeno {} caratteri".format(
+                    nome, campo.get("length"), lunghezza_minima
+                )
+            )
+    return problemi
+
+
 def campi_prodotti_dal_codice():
     """
     I campi che il parser scrive davvero, letti dagli XML di esempio.
@@ -143,6 +200,10 @@ def main():
                 ", ".join(sorted(mancanti_nel_controllo))
             )
         )
+
+    percorsi_url = os.environ.get("ARCGIS_PERCORSI_LAYER_URL", "").rstrip("/")
+    if percorsi_url:
+        problemi += verifica_layer_percorsi(percorsi_url)
 
     if problemi:
         print("Da sistemare:\n")

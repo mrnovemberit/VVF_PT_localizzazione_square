@@ -75,12 +75,16 @@ os.environ.setdefault("ARCGIS_CLIENT_ID", {client_id!r})
 os.environ.setdefault("ARCGIS_CLIENT_SECRET", {client_secret!r})
 os.environ.setdefault("ARCGIS_INTERVENTI_LAYER_URL", {layer_url!r})
 os.environ.setdefault("ARCGIS_ZONA_LAYER_URL", {zona_url!r})
+os.environ.setdefault("ARCGIS_PERCORSI_LAYER_URL", {percorsi_url!r})
+os.environ.setdefault("OSRM_URL", {osrm_url!r})
 os.environ.setdefault("XML_CARTELLA", CARTELLA_SCRIPT)
 """.format(
         client_id=env["ARCGIS_CLIENT_ID"],
         client_secret=env["ARCGIS_CLIENT_SECRET"],
         layer_url=env["ARCGIS_INTERVENTI_LAYER_URL"],
         zona_url=env.get("ARCGIS_ZONA_LAYER_URL", ""),
+        percorsi_url=env.get("ARCGIS_PERCORSI_LAYER_URL", ""),
+        osrm_url=env.get("OSRM_URL", ""),
     )
     sorgente = sorgente.replace(nuova_riga, nuova_riga + "\n" + blocco_default, 1)
     return sorgente

@@ -88,7 +88,11 @@ STATI_CHIUSI = tuple(
 # geocoding per Chiave (vedi affina_posizioni_stimate). "poligoni_zona": None
 # significa "non ancora caricati", [] significa "disattivato/URL non impostato".
 _stato = {"hash": {}, "vuoti_consecutivi": {}, "note_cache": {}, "poligoni_zona": None,
-          "geocoding_cache": {}}
+          "geocoding_cache": {},
+          # Percorsi stradali (vedi percorsi.py): cache dei tracciati già
+          # calcolati, ultime partenze lette dall'XML, e se resta qualcosa da
+          # riprovare anche se il file non è cambiato.
+          "percorsi_cache": {}, "partenze": [], "percorsi_da_riprovare": False}
 
 # Da quanto tempo una nota può restare in cache senza che la chiamata
 # corrispondente sia mai diventata un intervento, prima di essere scartata.
@@ -269,10 +273,18 @@ def _nome_breve_layer(layer_url):
     return layer_url
 
 
-def riallinea(layer_url, fase, feature_attese):
+def riallinea(layer_url, fase, feature_attese, campo_chiave="Chiave", where=None,
+              guardia=True, conserva=()):
     """
     Porta il layer a coincidere con le feature lette dall'XML, limitatamente
     alla fase indicata.
+
+    I parametri facoltativi servono al layer dei percorsi (vedi
+    elabora_percorsi), che non ha il campo Fase: campo_chiave e where
+    sostituiscono "Chiave" e il filtro per fase; guardia=False disattiva la
+    guardia anti-svuotamento (per i percorsi un elenco vuoto è normale: nessun
+    mezzo in viaggio); conserva elenca chiavi da non cancellare anche se non
+    fra le attese.
 
     Il riallineamento è per fase e non globale: i due XML sono file distinti e
     possono essere rigenerati in momenti diversi, quindi elaborando le chiamate
@@ -288,8 +300,8 @@ def riallinea(layer_url, fase, feature_attese):
     nome = _nome_breve_layer(layer_url)
     presenti = query_features(
         layer_url,
-        where="Fase='{}'".format(fase),
-        out_fields="OBJECTID,Chiave",
+        where=where or "Fase='{}'".format(fase),
+        out_fields="OBJECTID,{}".format(campo_chiave),
     )
 
     # Guardia anti-svuotamento (per layer + fase: due layer diversi non
@@ -298,7 +310,7 @@ def riallinea(layer_url, fase, feature_attese):
     # seconda lettura vuota di seguito prima di credere che non ci sia più
     # nulla.
     chiave_guardia = (layer_url, fase)
-    if not feature_attese and presenti:
+    if guardia and not feature_attese and presenti:
         _stato["vuoti_consecutivi"][chiave_guardia] = _stato["vuoti_consecutivi"].get(chiave_guardia, 0) + 1
         if _stato["vuoti_consecutivi"][chiave_guardia] < 2:
             log.warning(
@@ -316,7 +328,7 @@ def riallinea(layer_url, fase, feature_attese):
     per_chiave = {}
     doppioni = []
     for attributi in presenti:
-        chiave = attributi.get("Chiave")
+        chiave = attributi.get(campo_chiave)
         if chiave in per_chiave:
             doppioni.append(attributi["OBJECTID"])
         else:
@@ -329,7 +341,7 @@ def riallinea(layer_url, fase, feature_attese):
     chiavi_nel_file = set()
 
     for feature in feature_attese:
-        chiave = feature["attributes"]["Chiave"]
+        chiave = feature["attributes"][campo_chiave]
         chiavi_nel_file.add(chiave)
         if chiave in per_chiave:
             da_aggiornare.append({
@@ -340,7 +352,8 @@ def riallinea(layer_url, fase, feature_attese):
             da_aggiungere.append(feature)
 
     da_cancellare = doppioni + [
-        oid for chiave, oid in per_chiave.items() if chiave not in chiavi_nel_file
+        oid for chiave, oid in per_chiave.items()
+        if chiave not in chiavi_nel_file and chiave not in conserva
     ]
 
     if not (da_aggiungere or da_aggiornare or da_cancellare):
@@ -359,10 +372,41 @@ def riallinea(layer_url, fase, feature_attese):
     )
 
 
+def elabora_percorsi(percorsi_url, partenze):
+    """
+    Riallinea il layer dei percorsi alle partenze in viaggio lette dall'XML.
+
+    Un fallimento qui (OSRM spento, rete, layer non scrivibile) non deve mai
+    interrompere il ciclo degli interventi, già riallineati a questo punto:
+    si logga e si riprova al giro dopo.
+
+    Niente guardia anti-svuotamento (guardia=False): "nessun mezzo in viaggio"
+    è una situazione normale, non il segno di un file troncato — e i percorsi
+    sono derivati e ricalcolabili in un attimo dalla cache, quindi cancellarli
+    per errore per un solo ciclo non costa nulla.
+    """
+    from percorsi import costruisci_percorsi
+
+    try:
+        adesso = int(time.time() * 1000)
+        feature, da_conservare, incompleto = costruisci_percorsi(
+            partenze, _stato["percorsi_cache"], adesso
+        )
+        riallinea(
+            percorsi_url, "percorsi", feature,
+            campo_chiave="Chiave_percorso", where="1=1",
+            guardia=False, conserva=da_conservare,
+        )
+        _stato["percorsi_da_riprovare"] = incompleto
+    except Exception:
+        log.exception("Percorsi non aggiornati, riprovo al prossimo ciclo")
+        _stato["percorsi_da_riprovare"] = True
+
+
 # ---------------------------------------------------------------------------
 # Ciclo
 # ---------------------------------------------------------------------------
-def elabora(cartella, layer_urls, forza=False, dry_run=False):
+def elabora(cartella, layer_urls, forza=False, dry_run=False, percorsi_url=None):
     """
     Elabora i due XML, saltando quelli non cambiati dall'ultimo giro.
 
@@ -372,6 +416,9 @@ def elabora(cartella, layer_urls, forza=False, dry_run=False):
     layer_urls: un URL singolo, o una lista di URL per scrivere le stesse
     feature su più layer (es. produzione + un layer sperimentale in
     parallelo, per confrontarli senza interrompere l'uno o l'altro).
+
+    percorsi_url (facoltativo): layer a linee dei percorsi stradali verso gli
+    interventi (vedi percorsi.py). Senza, la funzionalità è spenta.
     """
     if isinstance(layer_urls, str):
         layer_urls = [layer_urls]
@@ -388,7 +435,8 @@ def elabora(cartella, layer_urls, forza=False, dry_run=False):
         (FASE_INTERVENTO,
          os.path.join(cartella, NOME_FILE_INTERVENTI),
          partial(leggi_interventi, stati_chiusi=STATI_CHIUSI,
-                 note_cache=_stato["note_cache"], poligoni=_stato["poligoni_zona"])),
+                 note_cache=_stato["note_cache"], poligoni=_stato["poligoni_zona"],
+                 partenze_out=_stato["partenze"])),
     ]
 
     for fase, percorso, lettore in lavori:
@@ -412,7 +460,13 @@ def elabora(cartella, layer_urls, forza=False, dry_run=False):
             )
         )
         if saltabile:
-            continue  # file immutato, niente da fare
+            # File immutato: niente da rileggere. Ma se un percorso non si era
+            # potuto calcolare (OSRM giù), lo si riprova con le stesse
+            # partenze dell'ultima lettura.
+            if (fase == FASE_INTERVENTO and percorsi_url and not dry_run
+                    and _stato["percorsi_da_riprovare"]):
+                elabora_percorsi(percorsi_url, _stato["partenze"])
+            continue
 
         feature = leggi_con_retry(lettore, percorso)
         if feature is None:
@@ -427,10 +481,14 @@ def elabora(cartella, layer_urls, forza=False, dry_run=False):
 
         if dry_run:
             print(json.dumps(feature, ensure_ascii=False, indent=1))
+            if fase == FASE_INTERVENTO:
+                log.info("Partenze in viaggio (percorso previsto): %s", len(_stato["partenze"]))
         else:
             affina_posizioni_stimate(feature)
             for layer_url in layer_urls:
                 riallinea(layer_url, fase, feature)
+            if fase == FASE_INTERVENTO and percorsi_url:
+                elabora_percorsi(percorsi_url, _stato["partenze"])
 
         # L'impronta si registra solo dopo che TUTTI i layer sono stati
         # riallineati con successo: se uno fallisce, un'eccezione interrompe
@@ -495,8 +553,13 @@ def main():
     if len(layer_urls) > 1:
         log.info("Scrittura su %s layer: %s", len(layer_urls), ", ".join(layer_urls))
 
+    # Layer a linee dei percorsi stradali: facoltativo, spento se assente.
+    percorsi_url = os.environ.get("ARCGIS_PERCORSI_LAYER_URL", "").rstrip("/") or None
+    if percorsi_url:
+        log.info("Percorsi stradali attivi su %s", percorsi_url)
+
     if args.dry_run or args.once:
-        elabora(cartella, layer_urls, forza=True, dry_run=args.dry_run)
+        elabora(cartella, layer_urls, forza=True, dry_run=args.dry_run, percorsi_url=percorsi_url)
         return
 
     percorso_log = configura_log_su_file()
@@ -504,7 +567,7 @@ def main():
              cartella, args.intervallo, percorso_log)
     while True:
         try:
-            elabora(cartella, layer_urls)
+            elabora(cartella, layer_urls, percorsi_url=percorsi_url)
         except Exception:
             # Un errore di rete o un timeout non devono fermare il servizio:
             # si logga e si riprova al giro dopo.

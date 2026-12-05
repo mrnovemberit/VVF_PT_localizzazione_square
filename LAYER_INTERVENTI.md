@@ -249,6 +249,67 @@ qualcosa va storto in un ciclo, riprova al successivo senza toccare il layer.
   d'occhio su quale zona ha più traffico in questo momento, o come filtro
   dedicato per "mostrami solo la mia zona".
 
+## 8. Layer dei percorsi `Percorsi_interventi_PT` (facoltativo)
+
+Mostra sulla mappa il percorso stradale dalla sede della squadra al luogo
+dell'intervento, **per ogni partenza in viaggio** (riga squadra+mezzo con
+`ORA_USCITA` ma senza `ORA_ARRIVO` né `ORA_PARTENZA_LUOGO`). Quando il mezzo
+arriva, il suo percorso sparisce da solo. Non viene calcolato per gli
+interventi con `Posizione_stimata` né per squadre di sede sconosciuta.
+
+La sede si ricava dalla prima parola del nome della squadra: `ALFA` (Pistoia),
+`MIKE` (Montecatini), `DELTA` (Pescia), `SIERRA` (San Marcello). Le coordinate
+dei quattro punti di uscita dei mezzi sono in `SEDI`, in `percorsi.py`.
+
+**Creazione** (stesso account ArcGIS del layer degli interventi, vedi §1):
+Contenuti → Nuovo elemento → **Feature Layer** → *Definisci il tuo layer*.
+
+- Tipo di geometria: **Linea**
+- Nome: `Percorsi_interventi_PT`
+- Condivisione: privato, poi condiviso al solo gruppo del comando
+- In **Impostazioni**: abilitare la modifica (aggiunta/aggiornamento/eliminazione)
+
+**Campi** (Dati → Campi → Aggiungi; nome tecnico esatto, maiuscole comprese;
+"Consenti valori Null" attivo):
+
+| Campo | Tipo | Lunghezza | Contenuto |
+|---|---|---|---|
+| `Chiave_percorso` | Stringa | 100 | `<Chiave dell'intervento>\|<SQUADRA+MEZZO>`: chiave di riallineamento |
+| `Chiave` | Stringa | 50 | Chiave dell'intervento (stessa del layer principale) |
+| `Sede` | Stringa | 10 | `ALFA` / `MIKE` / `DELTA` / `SIERRA`: per colorare i percorsi |
+| `Squadra_mezzo` | Stringa | 100 | Es. `DELTA 1+APS MAN` |
+| `Durata_min` | Numero decimale | | Stima in minuti, senza traffico |
+| `Distanza_km` | Numero decimale | | |
+| `Ora_uscita` | Data | | Uscita del mezzo |
+| `Ultimo_agg` | Data | | Ultima scrittura dello script |
+
+**Attivazione**: aggiungere in `.env.charlie` (o `.env`) l'URL REST del layer,
+**`/0` finale compreso**:
+
+```
+ARCGIS_PERCORSI_LAYER_URL=https://services.arcgis.com/.../Percorsi_interventi_PT/FeatureServer/0
+```
+
+Senza questa variabile la funzione è spenta. `python verifica_campi.py
+.env.charlie` controlla anche questo layer quando la variabile è impostata.
+
+**Routing**: OSRM. Senza `OSRM_URL` si usa il server pubblico di
+dimostrazione, adatto alla prova sul layer sperimentale: nessuna garanzia di
+servizio, e le coordinate degli interventi passano per un server di terzi.
+Per l'esercizio in sala operativa è meglio un OSRM proprio (`OSRM_URL`).
+Se OSRM non risponde, il percorso manca e viene riprovato al ciclo
+successivo: il riallineamento degli interventi non ne risente.
+
+**Vestizione**: simbologia a valori unici su `Sede`, linea sotto i pin degli
+interventi. `Durata_min` e `Distanza_km` si mostrano nel popup (la durata è
+una stima senza traffico, da chiamare "stima").
+
+**Prova a secco** (nessuna rete, ArcGIS e OSRM simulati):
+
+```
+python prova_percorsi.py
+```
+
 ## Nota sui dati
 
 Lo script **non legge** `RICHIEDENTE`, `TELE_NUMERO`, `NOME`, `COGNOME` e

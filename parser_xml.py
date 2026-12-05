@@ -716,7 +716,8 @@ def note_da_chiamate(percorso):
 # ---------------------------------------------------------------------------
 # Interventi
 # ---------------------------------------------------------------------------
-def leggi_interventi(percorso, adesso_ms=None, stati_chiusi=(), note_cache=None, poligoni=None):
+def leggi_interventi(percorso, adesso_ms=None, stati_chiusi=(), note_cache=None, poligoni=None,
+                     partenze_out=None):
     """
     Legge interventi.XML e restituisce le feature pronte, una sola per
     intervento fisico.
@@ -746,9 +747,17 @@ def leggi_interventi(percorso, adesso_ms=None, stati_chiusi=(), note_cache=None,
 
     poligoni (opzionale): lista prodotta da poligoni_da_query(), usata per
     calcolare Zona_competenza. Senza poligoni il campo resta None.
+
+    partenze_out (opzionale): una lista che viene svuotata e riempita con le
+    singole partenze (riga squadra+mezzo) "in viaggio", cioè con ORA_USCITA
+    valorizzata e senza ORA_ARRIVO né ORA_PARTENZA_LUOGO. Serve ai percorsi
+    stradali (percorsi.py): ogni elemento porta la Chiave dell'intervento, la
+    posizione già risolta per l'intervento e se è solo stimata.
     """
     adesso_ms = adesso_ms or _adesso_ms()
     note_cache = note_cache or {}
+    if partenze_out is not None:
+        partenze_out.clear()
     radice = ET.parse(percorso).getroot()
 
     gruppi = {}
@@ -858,6 +867,23 @@ def leggi_interventi(percorso, adesso_ms=None, stati_chiusi=(), note_cache=None,
         mezzi = sorted({r["mezzo"] for r in righe if r["stato"] != "abbandonata" and r["mezzo"]})
         attributi["Squadre_mezzi"] = _formatta_squadre_mezzi(mezzi) or None
         attributi["Num_mezzi"] = len(mezzi)
+
+        if partenze_out is not None:
+            # "assegnato" a livello di riga coincide con: ha ORA_USCITA e non
+            # ha ORA_ARRIVO né ORA_PARTENZA_LUOGO (vedi stato_operativo).
+            visti = set()
+            for r in righe:
+                if r["stato"] != "assegnato" or not r["mezzo"] or r["mezzo"] in visti:
+                    continue
+                visti.add(r["mezzo"])
+                partenze_out.append({
+                    "chiave": chiave,
+                    "squadra_mezzo": r["mezzo"],
+                    "lat": lat,
+                    "lon": lon,
+                    "stimata": bool(stimata),
+                    "ora_uscita": r["orari"].get("Ora_uscita"),
+                })
 
         feature.append({"attributes": attributi, "geometry": geometria})
 
