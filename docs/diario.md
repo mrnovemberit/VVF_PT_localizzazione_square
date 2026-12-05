@@ -1,5 +1,95 @@
 # Diario di sessione
 
+## 05/12/2026 — Percorsi stradali sede → intervento (OSRM), un percorso per partenza
+
+Ripresa dopo lo stop del 18/11 (ultimi commit di allora: risposta del bot a
+`/start` e testo di benvenuto, fino a oggi assenti da CLAUDE.md, ora
+registrati). Massi ha chiesto una nuova feature: un Feature Layer con il
+percorso stradale dalla caserma all'intervento assegnato. Prima di scrivere
+codice si è discusso a lungo (su richiesta esplicita: "parliamone solamente").
+
+**Decisioni prese in discussione**
+
+- **Routing: OSRM** (scelta di Massi). Server pubblico `router.project-osrm.org`
+  per le prove su `.env.charlie`; per la sala operativa OSRM proprio, perché
+  il pubblico non ha garanzie di servizio e le coordinate degli interventi
+  passano da un server di terzi. Test a mano nel browser prima di iniziare:
+  risposta Ok, 19,6 km e 21 min per un tragitto Pistoia→Padule, con il punto
+  di partenza (scelto a occhio da me) agganciato alla strada a 44 m — da cui la
+  scelta di usare il punto esatto di uscita mezzi di ogni sede.
+- **Sede dalla squadra**: i 4 prefissi radio ALFA, MIKE, DELTA, SIERRA
+  corrispondono alle 4 sedi (confermato da Massi). Nell'XML la squadra è in
+  `SQUADRA_MEZZO` come `SQUADRA+MEZZO` (es. `DELTA 1+APS MAN`); la sede è la
+  prima parola. Coordinate dei 4 punti di uscita date da Massi (ALFA Pistoia
+  43.92136, 10.92239; MIKE Montecatini 43.87050, 10.77847; DELTA Pescia
+  43.89436, 10.68743; SIERRA San Marcello 44.04810, 10.80990): tutte agganciate
+  alla strada a meno di 1,2 m (verificato con `nearest` di OSRM).
+- **Percorso solo con posizione esatta**: mai per `Posizione_stimata` (il
+  centroide del comune darebbe un tracciato fuorviante).
+- **Da "per intervento" a "per partenza"**: all'inizio il percorso era previsto
+  uno per intervento (poi uno per sede). Quando ho fatto notare che nei dati
+  esiste lo stato per singola riga (squadra+mezzo, da `ORA_USCITA`,
+  `ORA_ARRIVO`, `ORA_PARTENZA_LUOGO`, funzione `stato_operativo`), Massi ha
+  scelto la regola più precisa: un percorso per ogni riga squadra+mezzo che ha
+  `ORA_USCITA` e non ha `ORA_ARRIVO` né `ORA_PARTENZA_LUOGO`. Così un mezzo
+  ancora in viaggio non perde il percorso quando un altro è già arrivato.
+  Questa regola coincide con lo stato di riga "assegnato" del parser.
+
+**Implementato** (commit `181ba4b`, locale, non pushato)
+
+- `percorsi.py` (nuovo): tabella `SEDI`, `sede_di()`, `calcola_percorso()`
+  (richiesta OSRM con `overview=full&geometries=geojson`, attesa minima 1,1 s,
+  timeout 8 s; distingue `NoRoute` — non si riprova — da un errore da
+  riprovare), `costruisci_percorsi()` con cache per (sede, lat, lon) e limite di
+  10 calcoli per ciclo. `OSRM_URL` sovrascrive il server di default.
+- `parser_xml.py`: `leggi_interventi(..., partenze_out=None)` riempie una lista
+  con le righe in viaggio (chiave dell'intervento, posizione già risolta,
+  flag di posizione stimata, `ora_uscita`). Nessun'altra modifica al comportamento.
+- `sync_interventi.py`: `riallinea()` generalizzata (`campo_chiave`, `where`,
+  `guardia`, `conserva`; default identici a prima), nuova `elabora_percorsi()`
+  agganciata in `elabora()` dopo il riallineamento degli interventi. Niente
+  guardia anti-svuotamento sui percorsi (un elenco vuoto è normale, e i
+  percorsi sono ricalcolabili dalla cache). Un percorso non calcolabile (OSRM
+  giù) non cancella quello già presente e viene riprovato al ciclo successivo
+  anche se il file XML non è cambiato. Funzione spenta senza
+  `ARCGIS_PERCORSI_LAYER_URL`.
+- `verifica_campi.py` controlla anche il layer dei percorsi (geometria Linea, 8
+  campi); `costruisci_standalone.py` e `costruisci_exe.py` includono
+  `percorsi.py` e la nuova variabile; `.env.example` e `LAYER_INTERVENTI.md`
+  (sezione 8, con la procedura di creazione del layer) aggiornati.
+- Layer `Percorsi_interventi_PT` (Linea): `Chiave_percorso` (chiave di
+  riallineamento, `<Chiave>|<SQUADRA+MEZZO>`), `Chiave`, `Sede`,
+  `Squadra_mezzo`, `Durata_min`, `Distanza_km`, `Ora_uscita`, `Ultimo_agg`.
+  Creato da Massi su ArcGIS.
+
+**Collaudo**
+
+- `prova_percorsi.py` (nuovo, ArcGIS e OSRM finti): 25 verifiche, tutte ok —
+  sigla sede, uno per partenza in viaggio, mai per posizione stimata o sede
+  ignota, due mezzi stessa sede = due feature ma una sola chiamata OSRM, sparisce
+  all'arrivo e con elenco vuoto, OSRM giù poi su (anche a file invariato),
+  percorso esistente non cancellato dopo perdita della cache, limite di 10
+  calcoli per ciclo, parsing di una risposta OSRM e `NoRoute`. Il test
+  esistente `prova_riallineamento.py` passa ancora; lo standalone si compila e
+  gira in dry-run.
+- OSRM pubblico chiamato davvero con 3 destinazioni: geometrie da 477 a 1284
+  punti, 13–25 km, 18–34 min. Se la scrittura su ArcGIS si rivelasse lenta, si
+  può passare a una geometria semplificata.
+- Ciclo vero su `.env.charlie` con l'XML reale: 0 partenze in viaggio →
+  "nessuna differenza", come atteso. Massi ha poi modificato l'XML a mano per
+  mettere una riga in stato assegnato: 1 percorso scritto, visto sulla webmap
+  (tracciato corretto sulle strade, SP26 e Pieve a Nievole); messo `ORA_ARRIVO`
+  alla riga: `1 rimossi`. La regola è quindi verificata in entrambe le
+  direzioni sul layer vero, ma non ancora con un intervento reale.
+- Osservato nei log reali: alcuni `ORA_USCITA` arrivano con un suffisso `-s`
+  (es. `00:52-s`), già ignorato dal parser. Non incide sui percorsi.
+
+**Aperto**: vestizione webmap (valori unici su `Sede`, popup con durata e
+distanza come stima senza traffico); rebuild dell'exe con percorsi prima di
+portarlo in sala operativa; scelta e messa in opera di un OSRM proprio; prova
+con un intervento reale; push del commit (e questo diario/CLAUDE.md, ancora da
+committare).
+
 ## 08/09/2026 — Geocoding Nominatim per affinare le posizioni stimate, discussione su ridondanza multi-PC
 
 Sessione breve, ripresa da quella del 03/09. Partita da una domanda esplorativa
