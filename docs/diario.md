@@ -1,5 +1,12 @@
 # Diario di sessione
 
+## 06/12/2026 — Percorsi installati in sala operativa
+
+- Exe ricompilato (`costruisci_exe.py`, include `percorsi.py`, layer `Percorsi_interventi_PT` incorporato, `OSRM_URL` vuoto = server pubblico) e installato sul PC di sala operativa.
+- Collaudo reale: percorso visto correttamente con un intervento vero; riavvio del PC e Attività pianificata ok; layer percorsi condiviso solo col comando.
+- Decisione: OSRM pubblico anche in esercizio (solo coordinate, nessun dato personale); OSRM proprio rimandato.
+- Aperto, non urgente: vestizione webmap dei percorsi e `sospeso` in legenda.
+
 ## 05/12/2026 — Percorsi stradali sede → intervento (OSRM), un percorso per partenza
 
 Ripresa dopo lo stop del 18/11 (ultimi commit di allora: risposta del bot a

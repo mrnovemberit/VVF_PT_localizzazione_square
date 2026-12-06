@@ -88,17 +88,14 @@ produzione (`Interventi_chiamate2_PT`) resta ferma al 21/08/2026 come backup.
       aggiungere alla legenda esistente
 - [ ] Percorsi: vestizione webmap (valori unici su `Sede`, linea sotto i pin,
       popup con `Durata_min`/`Distanza_km` come stima senza traffico)
-- [ ] Percorsi in sala operativa: rebuild dell'exe (ora include
-      `percorsi.py`) e OSRM proprio al posto del pubblico — vedi **Decisioni
-      prese**. Ancora mai visto con un intervento vero (provato su XML
-      modificato a mano il 05/12/2026)
 - [ ] Log duplicato per interventi senza coordinate (cosmetico)
 
 ### Completato
 
 - **Percorsi stradali sede→intervento** il 05/12/2026: layer a linee, uno
-  per partenza in viaggio, calcolo OSRM; provato solo su `.env.charlie`
-  (commit 181ba4b, non ancora pushato). Dettagli nel diario.
+  per partenza in viaggio, calcolo OSRM. Exe ricompilato e installato in
+  sala operativa il 06/12/2026, visto funzionare con un intervento vero
+  (su `.env.charlie`). Dettagli nel diario.
 - **Geocoding Nominatim per affinare le posizioni stimate** il 08/09/2026:
   quando manca COORD_X/Y prova l'indirizzo prima del centroide del comune
   (gratuito, cache per `Chiave`). Dettagli nel diario.
@@ -146,9 +143,9 @@ produzione (`Interventi_chiamate2_PT`) resta ferma al 21/08/2026 come backup.
   (05/12/2026): ogni mezzo perde il suo percorso quando arriva, così uno
   ancora in viaggio non lo perde perché un altro è già sul posto. Il
   percorso è accessorio: un errore OSRM non blocca mai il riallineamento
-  degli interventi. **OSRM pubblico solo per le prove**: le coordinate degli
-  interventi passano da un server di terzi, per l'esercizio serve OSRM proprio
-  (`OSRM_URL`).
+  degli interventi. **OSRM pubblico accettato anche in esercizio**
+  (06/12/2026): passano da un server di terzi solo coordinate, nessun dato
+  personale. Se un domani serve, OSRM proprio via `OSRM_URL`.
 
 ## Campi Feature Layer 1 (`Posizione_partenze_PT`)
 
