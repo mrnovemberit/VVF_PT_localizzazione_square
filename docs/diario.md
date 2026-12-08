@@ -1,5 +1,87 @@
 # Diario di sessione
 
+## 08/12/2026 — Posizioni da app Android dedicata: endpoint `/posizione` e primi test
+
+Partita dall'idea di Massi di sostituire la condivisione live di Telegram (che
+si disconnette) con una piccola APK. Rivista la decisione di agosto ("niente
+APK", vedi memoria): un'app dedicata ha foreground service e può chiedere
+l'esclusione dalla batteria, cosa che Telegram non fa; resta il rischio dei
+produttori (Xiaomi), ma molto ridotto.
+
+**Scelta dello strumento (solo documentazione letta, nessuna prova prima)**
+
+- **Traccar Client** (app pronta, Android/iOS, APK diretto su GitHub) e il suo
+  **SDK** (Kotlin Multiplatform: Android, iOS, Flutter, React Native) per una
+  futura app nostra con server e ID cablati, header `Authorization`,
+  notifica personalizzata. **OwnTracks** (HTTP, JSON, Basic auth) letto e
+  confrontato: documentazione Android sulla batteria non trovata nelle pagine
+  lette, in Move chiede un fix ogni 10 s.
+- I 9,95 $/mese di Traccar sono solo il loro **server in hosting** (Tracking
+  Account / Server); app e SDK non hanno prezzo sulle pagine lette, il
+  software è dichiarato gratuito e open source. Licenza esatta non verificata.
+- Scelto Traccar Client per il test (affidabilità in background documentata,
+  stop detection, heartbeat, percorso verso l'SDK). Debolezza: l'app pronta non
+  ha header, quindi il token sta nell'URL (si attenua non loggando la query).
+
+**Implementazione** (commit `9b43bfb`, su main e su Render)
+
+- `posizione_app.py` (nuovo, solo parsing e autenticazione, nessuna rete):
+  `carica_token`, `riconosci_dispositivo` (confronto a tempo costante),
+  `id_operatore`, `da_osmand`, `da_owntracks`, validazione di lat/lon/nan.
+- `app.py`: route `/posizione` (GET e POST). Il token arriva come parametro
+  `id` o `token`, password Basic o Bearer. Il nome del dispositivo viene dal
+  token (tabella `DEVICE_TOKENS` su Render, `NOME=token,NOME2=token`, token di
+  almeno 16 caratteri, né corti né duplicati), mai da ciò che dichiara il
+  client. Se `DEVICE_TOKENS` è vuota risponde 404. Nei log mai coordinate né
+  token. `MAX_CONTENT_LENGTH` 64 KB. Riusa `upsert_position`.
+- **Errore trovato solo con la prova locale vera**: `OperatorID` sul layer è un
+  **intero**, non testo (CLAUDE.md lo dava per Text). Il mio primo `app-ALFA1`
+  non sarebbe stato accettato. Ora `id_operatore` ricava un intero **negativo**
+  stabile dal nome (crc32), che non collide con gli ID Telegram (positivi).
+- Collaudo a secco: 15 controlli (formati, 401/400, nome non falsificabile,
+  token deboli rifiutati). Prova locale: server HTTP reale su 127.0.0.1:5055 con
+  scrittura sul layer di produzione, un solo punto `PROVA`, spostato e poi
+  cancellato.
+
+**Test sul campo con un Redmi (`TEST1`)**
+
+- Primo 404 dal telefono: nel campo Server URL c'era un carattere sbagliato.
+  `/posizione` risponde 401, ma `/posizione/` (con slash) e `/Posizione`
+  danno 404. Nota: il dominio è `...-localizzazione-square...` con la "q",
+  non "squadre". Corretto l'URL, il registro dell'app è passato a 200.
+- **Un'ora a schermo spento in tasca** (monitor ogni 5 s sul layer, 18:22-19:22):
+  92 aggiornamenti, gap mediano 32 s, massimo 159 s (artefatto: 24 errori di
+  lettura del mio PC nei primi minuti), 17 gap > 60 s (quasi tutti 64 s, un
+  ciclo saltato), **0 gap > 300 s**, nessuno stop. Telegram: 7-15 minuti e un
+  taglio di ~30. Gli ultimi ~22 minuti erano con il telefono fermo sul tavolo
+  (dalle 19:00) e sono rimasti regolari (32 o 64 s).
+- Test da fermo lungo (Doze), 90 minuti dalle 19:31: **interrotto**, Massi ha
+  smontato da lavoro e ha spento il servizio. Dati parziali, nessun giudizio
+  sul Doze oltre i primi ~30 minuti.
+- Impostazioni usate: Device identifier = solo il token; intervallo 30 s;
+  precisione High; buffering offline e wake lock attivi; su Xiaomi batteria
+  "Nessuna restrizione", avvio automatico, scheda bloccata, posizione sempre
+  e precisa.
+
+**Limiti emersi (campi del layer, da codice)**
+
+- `Moving_status` è calcolato dalla distanza dal punto precedente (soglia
+  max(15 m, 2× accuratezza)), non dalla velocità del telefono: con aggiornamenti
+  a 32 s da fermo ha dato "in movimento" per rumore GPS.
+- `Direzione`: Traccar manda `bearing=0` anche da fermo (letto 358° da fermo),
+  non affidabile.
+- `LiveUntil` non è scritto per le app (nessuna sessione con scadenza);
+  `Status` sempre "live"; `Data_ora` è l'ora di arrivo al server.
+
+**Aperto**
+
+- Test coi telefoni reali delle squadre (marche diverse) e nomi da assegnare;
+  ogni modifica a `DEVICE_TOKENS` riavvia Render.
+- Ritocchi proposti, non fatti: `Moving_status` dalla velocità, `Direzione`
+  solo in movimento; cancellare il punto `TEST1` dal layer prima dei test.
+- Informativa agli operatori / base formale per tracciare dipendenti.
+- Valutare un'app nostra con l'SDK solo se Traccar Client non basta.
+
 ## 06/12/2026 — Percorsi installati in sala operativa
 
 - Exe ricompilato (`costruisci_exe.py`, include `percorsi.py`, layer `Percorsi_interventi_PT` incorporato, `OSRM_URL` vuoto = server pubblico) e installato sul PC di sala operativa.

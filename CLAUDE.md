@@ -2,31 +2,35 @@
 
 ## Scopo
 
-Dashboard ArcGIS del comando provinciale, alimentata da due flussi
+Dashboard ArcGIS del comando provinciale, alimentata da flussi
 indipendenti e complementari:
 
-1. **Posizioni delle partenze** — posizione GPS in tempo reale di 4-5
-   operatori tramite la funzione "Posizione in tempo reale" di Telegram.
+1. **Posizioni delle partenze** — GPS in tempo reale di 4-5 operatori, da
+   due canali verso lo stesso layer: "Posizione in tempo reale" di Telegram
+   o app Android dedicata (Traccar Client).
 2. **Interventi e chiamate** — stato operativo provinciale letto dagli XML
    che il software Oracle del comando rigenera ad ogni modifica, invece che
-   dal dato redistribuito dal centro nazionale (inaffidabile: interventi
-   chiusi che restano appesi, buchi temporali, probabili crash a monte).
+   dal dato del centro nazionale (inaffidabile: interventi appesi, buchi).
 
-## Architettura — flusso 1: posizioni Telegram
+## Architettura — flusso 1: posizioni
 
 ```
-Operatore --posizione live--> Bot Telegram --webhook HTTPS--> app.py (Flask)
-  --OAuth2 + applyEdits--> Feature Layer ArcGIS Online --> Webmap
+Telegram: Operatore --live--> Bot --webhook HTTPS--> app.py (Flask)
+App:      Traccar Client --HTTPS GET/POST--> app.py /posizione
+app.py --OAuth2 + applyEdits--> Feature Layer ArcGIS Online --> Webmap
 ```
 
-- Il bot Telegram è solo un "recapito": inoltra gli update a `app.py` via
-  webhook, che distingue `message.location` (prima condivisione, con
-  `live_period`) da `edited_message.location` (aggiornamenti successivi).
-- Per ogni update, l'app cerca la feature per `OperatorID` (query diretta su
-  ArcGIS, niente storage esterno) e fa `applyEdits` di add o update — un
-  solo punto per operatore, che si sposta, non si accumula.
-- Autenticazione OAuth2 **app authentication**, logica condivisa con il
-  flusso 2 in `arcgis_client.py`.
+- **Telegram**: il bot è solo un "recapito" verso `/telegram-webhook`
+  (`message.location` = prima condivisione, `edited_message` = aggiornamenti).
+- **App Android** (dal 08/12/2026): `/posizione` accetta Traccar Client
+  (OsmAnd) e OwnTracks (JSON); parsing in `posizione_app.py`. Un token per
+  telefono in `DEVICE_TOKENS` su Render (`NOME=token,NOME2=token`): il nome
+  viene dal token; vuota = endpoint spento (404). Sul telefono: Server URL
+  `.../posizione` (senza `/` finale, dà 404) e Device identifier = solo il
+  token. Mai coordinate né token nei log.
+- `upsert_position` cerca la feature per `OperatorID` e fa `applyEdits`: un
+  punto per operatore, che si sposta. `OperatorID` è un **intero**: ID
+  Telegram (positivo) o intero negativo derivato dal nome (crc32) per le app.
 
 ## Architettura — flusso 2: interventi da XML Oracle
 
@@ -35,131 +39,101 @@ Software Oracle --2 XML rigenerati ad ogni modifica--> sync_interventi.py (polli
   --parsing + riallineamento, OAuth2 + applyEdits--> Feature Layer Interventi_chiamate_PT
 ```
 
-- Riallineamento e guardie: vedi **Decisioni prese** sotto.
-- File: `parser_xml.py` (solo lettura e normalizzazione, nessuna rete,
-  collaudabile a secco), `sync_interventi.py` (ciclo, riallineamento, log su
-  file), `arcgis_client.py` (rete: token, query, applyEdits), `percorsi.py`
-  (sedi e OSRM), `verifica_campi.py` (controlla i campi del layer).
-  `costruisci_standalone.py` li unisce in un solo file; `costruisci_exe.py`
-  incorpora le credenziali di `.env.charlie` e compila con PyInstaller un
-  `sync_interventi.exe` autosufficiente: è quello che si installa in sala
-  operativa.
-- Vedi **`LAYER_INTERVENTI.md`** per creazione layer, campi, configurazione
-  e installazione sul PC del comando.
-- **Layer sperimentale `.env.charlie`**: `sync_interventi.py` e
-  `verifica_campi.py` accettano `--env-file` per puntare a una copia del
-  layer usata per provare modifiche senza toccare la produzione.
+- File: `parser_xml.py` (solo parsing, collaudabile a secco),
+  `sync_interventi.py` (ciclo e riallineamento), `arcgis_client.py` (rete),
+  `percorsi.py`, `verifica_campi.py`. `costruisci_exe.py` compila il
+  `sync_interventi.exe` autosufficiente (credenziali di `.env.charlie`
+  incorporate) che si installa in sala operativa.
+- **`LAYER_INTERVENTI.md`**: creazione layer, campi, configurazione e
+  installazione sul PC del comando (anche il layer dei percorsi, sez. 8).
 - **Percorsi stradali** (facoltativi, `ARCGIS_PERCORSI_LAYER_URL`): layer a
-  linee `Percorsi_interventi_PT`, un percorso OSRM per ogni partenza (riga
-  squadra+mezzo) con `ORA_USCITA` e senza `ORA_ARRIVO`/`ORA_PARTENZA_LUOGO`,
-  dalla sede alla posizione dell'intervento. La sede è la prima parola della
-  squadra: ALFA=Pistoia, MIKE=Montecatini, DELTA=Pescia, SIERRA=San Marcello
-  (coordinate in `SEDI`, `percorsi.py`). Mai con `Posizione_stimata`.
+  linee `Percorsi_interventi_PT`, un percorso OSRM per partenza dalla sede
+  (prima parola della squadra: ALFA=Pistoia, MIKE=Montecatini, DELTA=Pescia,
+  SIERRA=San Marcello, `SEDI` in `percorsi.py`). Mai con `Posizione_stimata`.
 
 ## Stato attuale del progetto
 
-- [x] Feature Layer, credenziali OAuth e bot Telegram creati; `app.py`
-      testato end-to-end (locale con ngrok e produzione)
-- [x] Filtro webmap "ultimi 5 minuti" su `Data_ora` per nascondere chi ha
-      smesso di condividere
-- [x] Deploy su Render, webhook definitivo registrato — live su
-      `https://vvf-pt-localizzazione-square.onrender.com`
-- [x] Il bot risponde a `/start` con le istruzioni per condividere la
-      posizione (18/11/2026)
-- [ ] Endpoint `/cleanup` per `Status` scaduti — scartato per ora a favore
-      del filtro webmap, potrebbe servire in futuro
-- [ ] Test con più operatori in contemporanea
-- [ ] Verificare il cold start (mai osservato, servizio testato solo "caldo")
-- [ ] Campo `Moving_status` (18/08/2026): creare il campo sul layer e il
-      renderer "Valori unici" sulla webmap
+Telegram e filtro webmap "ultimi 15 minuti" su `Data_ora` funzionano da
+tempo su Render (`https://vvf-pt-localizzazione-square.onrender.com`).
+
+### Flusso 1 — posizioni
+
+- [ ] **Test coi telefoni reali delle squadre** (marche diverse): nomi, voci
+      in `DEVICE_TOKENS` (ogni modifica riavvia Render); Telegram resta in
+      parallelo finché non c'è un turno intero. Prima: cancellare `TEST1`
+      dal layer; informativa agli operatori (dati personali)
+- [ ] Ritocchi `/posizione`: `Moving_status` dalla velocità dell'app (ora
+      falsi "in movimento" da fermo), `Direzione` solo in movimento
+- [ ] Cold start di Render con aggiornamenti ogni 30 s; renderer "Valori
+      unici" su `Moving_status` nella webmap
 
 ### Flusso 2 — interventi da XML Oracle
 
-Sviluppo attivo solo su `.env.charlie` (vedi **Decisioni prese**); la
-produzione (`Interventi_chiamate2_PT`) resta ferma al 21/08/2026 come backup.
-
-- [ ] `sync_interventi.exe` installato su un solo PC di sala operativa
-      (08/09/2026, in osservazione); verificare che l'Attività pianificata
-      lo rilanci da sola dopo un riavvio. Secondo PC (ridondanza) valutato
-      ma rimandato, vedi diario 08/09
-- [ ] Testare in condizioni reali il passaggio di `Note` da una chiamata
-      vera al suo intervento quando Oracle la promuove nel corso della notte
-- [ ] Vestizione **webmap** a valori unici su `Stato_oracle` — `sospeso` da
-      aggiungere alla legenda esistente
-- [ ] Percorsi: vestizione webmap (valori unici su `Sede`, linea sotto i pin,
-      popup con `Durata_min`/`Distanza_km` come stima senza traffico)
-- [ ] Log duplicato per interventi senza coordinate (cosmetico)
+- [ ] `sync_interventi.exe` su un solo PC di sala operativa (08/09/2026, in
+      osservazione): verificare che l'Attività pianificata riparta dopo un
+      riavvio; secondo PC (ridondanza) rimandato
+- [ ] Testare il passaggio di `Note` da chiamata a intervento (promozione
+      notturna di Oracle)
+- [ ] Vestizione **webmap**: valori unici su `Stato_oracle` (`sospeso` da
+      aggiungere) e sui percorsi (`Sede`, linea sotto i pin, popup con
+      `Durata_min`/`Distanza_km`); log duplicato senza coordinate (cosmetico)
 
 ### Completato
 
-- **Percorsi stradali sede→intervento** il 05/12/2026: layer a linee, uno
-  per partenza in viaggio, calcolo OSRM. Exe ricompilato e installato in
-  sala operativa il 06/12/2026, visto funzionare con un intervento vero
-  (su `.env.charlie`). Dettagli nel diario.
-- **Geocoding Nominatim per affinare le posizioni stimate** il 08/09/2026:
-  quando manca COORD_X/Y prova l'indirizzo prima del centroide del comune
-  (gratuito, cache per `Chiave`). Dettagli nel diario.
-- **Interventi fuori provincia non più scartati** il 03/09/2026: dataset
-  ISTAT (7904 comuni) come fallback del comune. Dettagli nel diario.
-- **Campi allineati su `_charlie_test`** il 03/09/2026: tolti
-  `Stato_operativo` e `Tag`, `Squadre_mezzi` per squadra. Dettagli nel diario.
-- **`sync_interventi.exe` autosufficiente** il 03/09/2026:
-  `costruisci_exe.py`, testato end-to-end. Dettagli nel diario.
+- **Endpoint `/posizione` per app Android** il 08/12/2026: token per
+  telefono, `OperatorID` intero negativo. Prova con un Redmi: un'ora a
+  schermo spento, gap mediano 32 s, nessun gap > 5 min (Telegram: 7-15 min);
+  test da fermo lungo (Doze) interrotto. Dettagli nel diario.
+- **Percorsi stradali sede→intervento** il 05/12/2026 (exe installato in
+  sala operativa il 06/12, visto funzionare con un intervento vero su
+  `.env.charlie`). Dettagli nel diario.
+- **08/09/2026** geocoding Nominatim per le posizioni stimate; **03/09/2026**
+  fuori provincia (ISTAT), campi allineati su `_charlie_test`, exe
+  autosufficiente. Dettagli nel diario.
 
 ## Decisioni prese (e perché)
 
-- **Niente database esterno per la mappa operatore→feature**: si interroga
-  ArcGIS ad ogni update. Per 4-5 operatori è sufficiente ed evita il problema
-  della persistenza (il filesystem di Render free non sopravvive ai riavvii).
-- **Pulizia "scaduti" via filtro webmap** (`Data_ora` "ultimi 5 minuti"),
-  non un cron job lato codice: zero manutenzione, più affidabile in caso di
-  telefono senza segnale.
-- **Render free accettato nonostante il cold start**: 30-60s di risveglio
-  dopo 15 min di inattività, validato come accettabile per l'uso previsto.
-- **Nomi campo sul layer**: `Data_ora`, non `Timestamp` (riservato in ArcGIS).
-- **XML locali invece del dato del centro nazionale**: il software Oracle del
-  comando scrive uno snapshot completo ad ogni modifica. Elimina i difetti
-  del dato ridistribuito (interventi appesi, buchi temporali, crash a monte).
-- **Riallineamento invece di inseguire gli eventi**: ogni XML è una
-  fotografia completa, quindi si porta il layer a coincidere col file
-  (`adds`/`updates`/`deletes`): saltando dei cicli il layer non diverge.
-  Due guardie: riallineamento **per fase** (i due XML sono file distinti) e
-  **seconda lettura vuota consecutiva** prima di cancellare tutto — un file
-  troncato mentre Oracle lo riscrive non può svuotare la mappa.
-- **Dati personali esclusi in fase di parsing, non filtrati sulla mappa**: un
-  dato mai caricato non può essere esposto da un errore di condivisione.
-- **Un solo layer per chiamate e interventi**, distinti dal campo `Fase`:
-  la vestizione a valori unici e i filtri della webmap fanno il resto.
-- **Repository GitHub privato**: `CLAUDE.md` contiene l'URL reale del
-  Feature Layer ArcGIS (posizioni in tempo reale di operatori in intervento).
-- **Produzione congelata come backup, si lavora solo su `.env.charlie`**
-  (03/09/2026): meno rischio sul sistema che la sala operativa usa ogni notte.
-- **Un `.exe` unico invece di script + `.env` + venv** (03/09/2026): un solo
-  file da copiare nella cartella degli XML, senza installazione Python.
-  Credenziali incorporate (lette da `.env.charlie` solo in build, mai
-  committate): è un token di scrittura su un solo layer, macchina
-  fisicamente controllata.
+- **Niente database esterno** per la mappa operatore→feature: si interroga
+  ArcGIS ad ogni update (il filesystem di Render free non sopravvive ai
+  riavvii). **Pulizia "scaduti" via filtro webmap** su `Data_ora`, non un
+  cron. **Render free accettato** nonostante il cold start (30-60 s).
+- **Nomi campo**: `Data_ora`, non `Timestamp` (riservato in ArcGIS).
+- **App Android dedicata invece di Telegram** (08/12/2026, rivede la
+  decisione di agosto): foreground service e esclusione batteria reggono
+  molto meglio. Costo zero: i 9,95 $/mese di Traccar sono solo il loro
+  server in hosting. Si parte da Traccar Client (SDK se serve un'app
+  nostra); OwnTracks come alternativa. **Token per telefono**: nome dal
+  token, revoca togliendo la voce, confronto a tempo costante, ≥ 16 caratteri.
+- **XML locali invece del dato nazionale**, con **riallineamento** invece di
+  inseguire gli eventi: il layer si porta a coincidere col file
+  (`adds`/`updates`/`deletes`). Guardie: riallineamento **per fase** e
+  **seconda lettura vuota consecutiva** prima di cancellare tutto (un file
+  troncato mentre Oracle lo riscrive non può svuotare la mappa).
+- **Dati personali esclusi in fase di parsing**, non filtrati sulla mappa.
+  **Un solo layer** per chiamate e interventi (campo `Fase`).
+- **Produzione (`Interventi_chiamate2_PT`) congelata al 21/08/2026 come
+  backup, si lavora solo su `.env.charlie`** (`--env-file` su
+  `sync_interventi.py`/`verifica_campi.py`: copia del layer per le prove). **`.exe` unico** invece di script + `.env` + venv:
+  credenziali incorporate solo in build, token di scrittura su un solo
+  layer, macchina fisicamente controllata.
 - **Percorso per partenza (squadra+mezzo), non per intervento**
-  (05/12/2026): ogni mezzo perde il suo percorso quando arriva, così uno
-  ancora in viaggio non lo perde perché un altro è già sul posto. Il
-  percorso è accessorio: un errore OSRM non blocca mai il riallineamento
-  degli interventi. **OSRM pubblico accettato anche in esercizio**
-  (06/12/2026): passano da un server di terzi solo coordinate, nessun dato
-  personale. Se un domani serve, OSRM proprio via `OSRM_URL`.
+  (05/12/2026): ogni mezzo perde il suo percorso all'arrivo; un errore OSRM
+  non blocca il riallineamento. **OSRM pubblico accettato** (06/12/2026):
+  passano solo coordinate; se serve, `OSRM_URL`.
 
-## Campi Feature Layer 1 (`Posizione_partenze_PT`)
+## Campi Feature Layer 1 (`Posizione_partenze2_PT`)
 
 | Campo | Tipo | Note |
 |---|---|---|
-| OperatorID | Text | ID Telegram dell'operatore (chiave di ricerca) |
+| OperatorID | Integer | ID Telegram, o intero negativo per le app (chiave di ricerca) |
 | OperatorName | Text | Nome visualizzato |
-| Data_ora | Date | Ultimo aggiornamento posizione (usato dal filtro webmap) |
-| LiveUntil | Date | Scadenza prevista sessione live (calcolato da `live_period`, non ancora sfruttato attivamente) |
-| Status | Text | Sempre "live" per ora (nessuna logica di scadenza lato codice) |
-| Moving_status | Text | "in movimento" / "fermo" (soglia dinamica: 15m o 2× `Precisione_m` se più larga) |
-| Direzione | Double | Gradi 0-360, da `heading` Telegram, solo se il telefono si muove |
-| Precisione_m | Double | Raggio di incertezza GPS in metri (`horizontal_accuracy`) |
-| Latitudine / Longitudine | Double | Duplicate rispetto a `geometry`, comode per lettura/export in tabella |
+| Data_ora | Date | Ora di **arrivo al server** (usata dal filtro webmap) |
+| LiveUntil | Text | Da `live_period` Telegram; vuoto per le app |
+| Status | Text | Sempre "live" |
+| Moving_status | Text | "in movimento" / "fermo" (distanza dal punto precedente > max(15 m, 2× `Precisione_m`)) |
+| Direzione | Double | Gradi 0-360, scritta solo se l'app la manda; da fermo inattendibile |
+| Precisione_m | Double | Raggio di incertezza GPS in metri |
+| Latitudine / Longitudine | Double | Duplicate di `geometry`, comode per export |
 
 URL REST del layer (indice `/0` incluso, importante):
 ```
@@ -168,34 +142,26 @@ https://services3.arcgis.com/MfVi0khS4tCyLmo3/arcgis/rest/services/Posizione_par
 
 ## Campi Feature Layer 2 (`Interventi_chiamate_PT`)
 
-Elenco completo, tipi e lunghezze in `LAYER_INTERVENTI.md` (che descrive
-anche il layer dei percorsi, sezione 8). Campi chiave: `Chiave`
-(`C-<n>-<GGMMAAAA>` / `I-<n>-<GGMMAAAA>`: la data serve perché il numero
-riparte da 1 ogni notte; per gli interventi `<n>` è il numero base senza
-suffisso `/N`, quindi più squadre sullo stesso evento condividono un pin),
-`Fase` (chiamata in attesa / intervento in corso), `Stato_oracle` (`STATUS`
-di Oracle: A/P/S = assegnato/sul posto/sospeso, unico campo di stato, usato
-per la vestizione; `sospeso` = nessuna squadra presente ma intervento ancora
-nel file, resta sulla mappa), `Squadre_mezzi` (solo i mezzi presenti ora,
-per squadra), `Posizione_stimata` (pin sul centroide del Comune se mancano
-le coordinate), `Note` (per gli interventi ereditata dalla chiamata
-d'origine tramite cache in memoria), `Zona_competenza`/`Area_emergenza`
-(da un layer poligonale facoltativo, `ARCGIS_ZONA_LAYER_URL`). Dati personali
-degli XML (`RICHIEDENTE`, `TELE_NUMERO`, `NOME`, `COGNOME`, `COGNOME_NOME`)
-non letti dal parser.
+Elenco completo in `LAYER_INTERVENTI.md`. Da ricordare: `Chiave`
+(`C-<n>-<GGMMAAAA>` / `I-<n>-<GGMMAAAA>`, la data serve perché il numero
+riparte da 1 ogni notte; più squadre sullo stesso intervento condividono un
+pin), `Fase` (chiamata / intervento), `Stato_oracle` (A/P/S, unico campo di
+stato; `sospeso` = nessuna squadra presente ma ancora nel file),
+`Posizione_stimata` (centroide del Comune se mancano le coordinate). Dati
+personali degli XML (`RICHIEDENTE`, `TELE_NUMERO`, `NOME`, `COGNOME`,
+`COGNOME_NOME`) non letti dal parser.
 
 ## Stack tecnico
 
-- Bot Telegram: `@Vvf_Pistoia_tracking_bot` — link di avvio per la squadra: `https://t.me/Vvf_Pistoia_tracking_bot?start=vvf` (il nome utente è pubblico, non è un segreto; il token resta in `.env`)
-- Python 3, Flask, libreria `requests`; nessun framework ORM, chiamate REST
-  dirette alle API ArcGIS
-- Deploy: Render (piano free, servizio web), region Frankfurt — live su
-  `https://vvf-pt-localizzazione-square.onrender.com`
-- Repository: `https://github.com/mrnovemberit/VVF_PT_localizzazione_square`
-  (privato)
-- Test locale: `ngrok` per esporre temporaneamente il webhook
-- `sync_interventi.py` gira invece sul PC del comando (Attività pianificata
-  di Windows), non su Render: solo HTTPS in uscita, nessuna porta aperta
+- Bot Telegram: `@Vvf_Pistoia_tracking_bot` — link di avvio:
+  `https://t.me/Vvf_Pistoia_tracking_bot?start=vvf` (nome pubblico, il token
+  resta in `.env`)
+- Python 3, Flask, `requests`; Deploy: Render (free), region Frankfurt
+- Repository privato: `https://github.com/mrnovemberit/VVF_PT_localizzazione_square`
+  (questo file contiene l'URL reale del layer)
+- Test locale: `ngrok` per Telegram; `/posizione` con richieste dirette
+- `sync_interventi.py` gira sul PC del comando (Attività pianificata di
+  Windows), non su Render: solo HTTPS in uscita
 
 ## Link Notion
 
@@ -204,10 +170,9 @@ non letti dal parser.
 
 ## Convenzioni
 
-- Commenti e log in italiano (coerente con il resto del progetto)
-- Variabili sensibili (token, secret) sempre da environment variable,
-  mai hardcoded — vedi `.env.example`
-- `.env` reale non va mai committato (già in `.gitignore`)
+- Commenti e log in italiano
+- Variabili sensibili (token, secret) sempre da environment variable, mai
+  hardcoded — vedi `.env.example`; `.env` mai committato
 
 ## Contesto sull'utente
 
