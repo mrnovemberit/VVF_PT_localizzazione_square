@@ -12,11 +12,13 @@ import requests
 from flask import Flask, request, jsonify
 
 from arcgis_client import query_features, apply_edits
+import posizione_app
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("bridge")
 
 app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 64 * 1024  # le posizioni sono pochi byte
 
 # ---------------------------------------------------------------------------
 # Configurazione (letta da variabili d'ambiente, mai hardcoded nel codice)
@@ -35,6 +37,10 @@ for _chiave in ("ARCGIS_CLIENT_ID", "ARCGIS_CLIENT_SECRET"):
 # Un token segreto a tua scelta, usato per verificare che le richieste al
 # webhook arrivino davvero da Telegram e non da terzi (vedi setWebhook più sotto)
 WEBHOOK_SECRET = os.environ.get("WEBHOOK_SECRET", "")
+
+# Token dei telefoni con app dedicata (Traccar Client / OwnTracks), formato
+# "ALFA1=token1,ALFA2=token2". Se vuoto l'endpoint /posizione resta spento.
+TOKEN_DISPOSITIVI = posizione_app.carica_token(os.environ.get("DEVICE_TOKENS", ""))
 
 
 # ---------------------------------------------------------------------------
@@ -193,6 +199,62 @@ def telegram_webhook():
         return jsonify({"ok": False}), 500
 
     return jsonify({"ok": True})
+
+
+# ---------------------------------------------------------------------------
+# Posizioni da app Android dedicata (alternativa a Telegram)
+# ---------------------------------------------------------------------------
+@app.route("/posizione", methods=["GET", "POST"])
+def posizione():
+    """
+    Accetta Traccar Client (OsmAnd: lat, lon, accuracy, bearing) e OwnTracks
+    in modalità HTTP (JSON). Il token può arrivare come password Basic,
+    Bearer, parametro `token` o `id` (il "device identifier" di Traccar).
+    Il nome del dispositivo si ricava dal token. Mai loggare token o coordinate.
+    """
+    if not TOKEN_DISPOSITIVI:
+        return jsonify({"ok": False}), 404
+
+    corpo = request.get_json(silent=True) if request.is_json else None
+    candidati = [request.args.get("token"), request.args.get("id"),
+                 request.form.get("token"), request.form.get("id")]
+    auth = request.authorization
+    if auth:
+        candidati += [auth.password, auth.username]
+    intestazione = request.headers.get("Authorization", "")
+    if intestazione.lower().startswith("bearer "):
+        candidati.append(intestazione[7:].strip())
+
+    nome = posizione_app.riconosci_dispositivo(TOKEN_DISPOSITIVI, candidati)
+    if not nome:
+        log.warning("/posizione: token non valido, richiesta rifiutata")
+        return jsonify({"ok": False}), 401
+
+    try:
+        if isinstance(corpo, dict) and "_type" in corpo:
+            dati = posizione_app.da_owntracks(corpo)
+            if dati is None:  # non è una posizione (lwt, transition...)
+                return jsonify([])
+            risposta_ok = jsonify([])  # OwnTracks si aspetta un array JSON
+        else:
+            dati = posizione_app.da_osmand(request.values)
+            risposta_ok = jsonify({"ok": True})
+    except ValueError as e:
+        log.warning("/posizione da %s: dati non validi (%s)", nome, e)
+        return jsonify({"ok": False}), 400
+
+    try:
+        # OperatorID intero negativo, distinto da quello Telegram: durante il
+        # confronto tra i due canali ogni operatore compare con due punti
+        upsert_position(posizione_app.id_operatore(nome), nome, dati["lat"], dati["lon"],
+                         heading=dati["direzione"],
+                         horizontal_accuracy=dati["precisione"])
+    except Exception:
+        log.exception("Errore scrivendo su ArcGIS (app %s)", nome)
+        return jsonify({"ok": False}), 500
+
+    log.info("/posizione: aggiornamento da %s", nome)
+    return risposta_ok
 
 
 @app.route("/", methods=["GET"])
