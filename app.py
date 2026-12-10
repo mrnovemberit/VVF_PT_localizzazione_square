@@ -230,6 +230,13 @@ def posizione():
         log.warning("/posizione: token non valido, richiesta rifiutata")
         return jsonify({"ok": False}), 401
 
+    # Diagnostica: solo i NOMI dei campi ricevuti, mai i valori (token e
+    # coordinate restano fuori dai log). Serve a vedere se l'app manda `speed`.
+    campi = set(request.values.keys())
+    if isinstance(corpo, dict):
+        campi |= {f"json.{k}" for k in corpo.keys()}
+    log.info("/posizione da %s, campi ricevuti: %s", nome, ", ".join(sorted(campi)))
+
     try:
         if isinstance(corpo, dict) and "_type" in corpo:
             dati = posizione_app.da_owntracks(corpo)
