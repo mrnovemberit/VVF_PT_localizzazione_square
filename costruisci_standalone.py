@@ -48,6 +48,7 @@ def costruisci_sync():
     arcgis = leggi("arcgis_client.py")
     parser = leggi("parser_xml.py")
     percorsi = leggi("percorsi.py")
+    interruzioni = leggi("interruzioni.py")
     sync = leggi("sync_interventi.py")
 
     sync = rimuovi(sync, """from parser_xml import (
@@ -63,11 +64,18 @@ def costruisci_sync():
     sync = rimuovi(sync, "        from arcgis_client import query_poligoni\n")
     sync = rimuovi(sync, "    from arcgis_client import query_features, apply_edits\n")
     sync = rimuovi(sync, "    from percorsi import costruisci_percorsi\n")
+    sync = rimuovi(sync, """    from interruzioni import (
+        AGGIORNAMENTO_MIN, RIPROVA_DOPO_ERRORE_S, CAMPI_ORDINANZE,
+        ChiaviDaConservare, chiusure_da_query, costruisci_punti,
+        impronta_punti, where_ordinanze,
+    )
+""")
+    sync = rimuovi(sync, "            from arcgis_client import query_linee\n")
 
     intestazione = '''"""
 File generato da costruisci_standalone.py: unisce arcgis_client.py,
-parser_xml.py, percorsi.py e sync_interventi.py in un unico script, per
-installare sul PC di sala operativa un solo file invece di quattro.
+parser_xml.py, percorsi.py, interruzioni.py e sync_interventi.py in un unico
+script, per installare sul PC di sala operativa un solo file invece di cinque.
 
 NON MODIFICARE A MANO — le modifiche vanno fatte nei file sorgente nel
 repository di sviluppo, poi si rilancia costruisci_standalone.py.
@@ -85,6 +93,8 @@ repository di sviluppo, poi si rilancia costruisci_standalone.py.
         + parser
         + divisore.format("Da percorsi.py")
         + percorsi
+        + divisore.format("Da interruzioni.py")
+        + interruzioni
         + divisore.format("Da sync_interventi.py")
         + sync
     )

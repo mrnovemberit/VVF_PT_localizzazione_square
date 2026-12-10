@@ -310,6 +310,80 @@ una stima senza traffico, da chiamare "stima").
 python prova_percorsi.py
 ```
 
+## 9. Layer delle possibili interruzioni `Interruzioni_percorsi_PT` (facoltativo)
+
+Un punto con l'avviso **"Possibile interruzione sul percorso"** dove il
+percorso di una partenza in viaggio (sezione 8) passa su una strada chiusa
+da ordinanza. Le chiusure vengono dal layer a linee del servizio
+`ORDINANZE_STRADE` (indice `/1`), compilato dal personale: lo script lo
+**legge soltanto**, ogni 15 minuti, e non lo modifica mai.
+
+**Regole** (in `interruzioni.py`):
+
+- conta solo `Tipologia_Interruzione` = **Interruzione totale**;
+- la chiusura vale da `Inizio` a `Fine`. Una `Fine` alle 00:00 (data inserita
+  senza ora) vale fino alla fine di quel giorno;
+- **senza `Fine`** vale solo se è stata **modificata negli ultimi 30
+  giorni**. Il layer contiene chiusure senza fine dimenticate da anni. Per
+  tenere attiva una chiusura lunga (frana, crollo) basta ritoccarla almeno
+  una volta al mese, per esempio aggiornando la nota, oppure darle una
+  `Fine` presunta da allungare quando serve;
+- **senza `Inizio` non vale**: sono le linee lasciate vuote durante
+  l'inserimento (niente comune, indirizzo né ordinanza);
+- l'avviso scatta solo se il percorso **corre sulla strada chiusa** per
+  almeno 30 m (o per metà della chiusura, se è più corta), entro 25 m dalla
+  linea. Un semplice incrocio o un cavalcavia non conta;
+- un punto per ogni contatto, dove il percorso entra nel tratto chiuso.
+
+Una chiusura inserita in sala compare sui percorsi entro 15 minuti, anche
+per un mezzo già in viaggio. Se le ordinanze non si possono scaricare si
+continua con l'ultima copia buona. I punti spariscono da soli quando il
+mezzo arriva.
+
+**Creazione** (stesso account del layer degli interventi):
+Contenuti → Nuovo elemento → **Feature Layer** → *Definisci il tuo layer*.
+
+- Tipo di geometria: **Punto**
+- Nome: `Interruzioni_percorsi_PT`
+- Condivisione: privato, poi condiviso al solo gruppo del comando
+- In **Impostazioni**: abilitare la modifica (aggiunta/aggiornamento/eliminazione)
+
+**Un solo campo** (Dati → Campi → Aggiungi; nome tecnico esatto, maiuscole
+comprese; "Consenti valori Null" attivo):
+
+| Campo | Tipo | Lunghezza | Contenuto |
+|---|---|---|---|
+| `Chiave_punto` | Stringa | 150 | `<Chiave_percorso>\|<OBJECTID ordinanza>\|<n>`: chiave di riallineamento |
+
+Tutto il resto è già sulla mappa nello stesso punto: la squadra sul percorso
+(sezione 8), via, comune, numero e date sulla linea dell'ordinanza. Cliccando
+il punto, il popup mostra anche quelle. Dall'ordinanza lo script scarica solo
+geometria e date: nominativi, recapiti e note restano dove sono.
+
+**Attivazione**: aggiungere in `.env.charlie` (o `.env`) i due URL REST, con
+l'indice finale (`/0` per i punti, **`/1`** per le linee delle ordinanze):
+
+```
+ARCGIS_INTERRUZIONI_LAYER_URL=https://services.arcgis.com/.../Interruzioni_percorsi_PT/FeatureServer/0
+ARCGIS_ORDINANZE_LAYER_URL=https://services3.arcgis.com/MfVi0khS4tCyLmo3/arcgis/rest/services/ORDINANZE_STRADE/FeatureServer/1
+```
+
+Servono entrambi e servono i percorsi (sezione 8): altrimenti la funzione è
+spenta e il log dice perché. `python verifica_campi.py .env.charlie`
+controlla il layer dei punti e che quello delle ordinanze abbia ancora i
+campi attesi. Dopo l'attivazione va rifatto l'exe (`python costruisci_exe.py`).
+
+**Vestizione**: simbolo di pericolo ben visibile, sopra i percorsi e sotto
+i pin degli interventi. Popup con titolo fisso **"Possibile interruzione sul
+percorso"** e nessun campo. Nella webmap anche il layer delle ordinanze
+(linee) deve essere visibile, perché è lì che si leggono i dettagli.
+
+**Prova a secco** (nessuna rete, ArcGIS simulato):
+
+```
+python prova_interruzioni.py
+```
+
 ## Nota sui dati
 
 Lo script **non legge** `RICHIEDENTE`, `TELE_NUMERO`, `NOME`, `COGNOME` e

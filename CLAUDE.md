@@ -56,6 +56,11 @@ Software Oracle --2 XML rigenerati ad ogni modifica--> sync_interventi.py (polli
   linee `Percorsi_interventi_PT`, un percorso OSRM per partenza dalla sede
   (prima parola della squadra: ALFA=Pistoia, MIKE=Montecatini, DELTA=Pescia,
   SIERRA=San Marcello, `SEDI` in `percorsi.py`). Mai con `Posizione_stimata`.
+- **Possibili interruzioni** (facoltative, `ARCGIS_INTERRUZIONI_LAYER_URL` +
+  `ARCGIS_ORDINANZE_LAYER_URL`): layer a punti `Interruzioni_percorsi_PT`, un
+  punto dove un percorso corre su una linea "Interruzione totale" del layer
+  `ORDINANZE_STRADE/1` (sola lettura, riscaricato ogni 15 min). Regole in
+  `interruzioni.py` e in `LAYER_INTERVENTI.md` sez. 9.
 
 ## Stato attuale del progetto
 

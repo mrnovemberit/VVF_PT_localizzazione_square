@@ -92,7 +92,13 @@ _stato = {"hash": {}, "vuoti_consecutivi": {}, "note_cache": {}, "poligoni_zona"
           # Percorsi stradali (vedi percorsi.py): cache dei tracciati già
           # calcolati, ultime partenze lette dall'XML, e se resta qualcosa da
           # riprovare anche se il file non è cambiato.
-          "percorsi_cache": {}, "partenze": [], "percorsi_da_riprovare": False}
+          "percorsi_cache": {}, "partenze": [], "percorsi_da_riprovare": False,
+          # Possibili interruzioni (vedi interruzioni.py): percorsi scritti
+          # all'ultimo giro e quelli lasciati com'erano, ultima copia buona
+          # delle chiusure (None = mai scaricata), quando riscaricarle, e
+          # impronta dell'ultima scrittura riuscita sul layer dei punti.
+          "percorsi_feature": [], "percorsi_conservati": set(),
+          "chiusure": None, "ordinanze_prossimo_ms": 0, "interruzioni_impronta": None}
 
 # Da quanto tempo una nota può restare in cache senza che la chiamata
 # corrispondente sia mai diventata un intervento, prima di essere scartata.
@@ -397,16 +403,73 @@ def elabora_percorsi(percorsi_url, partenze):
             campo_chiave="Chiave_percorso", where="1=1",
             guardia=False, conserva=da_conservare,
         )
+        _stato["percorsi_feature"] = feature
+        _stato["percorsi_conservati"] = set(da_conservare)
         _stato["percorsi_da_riprovare"] = incompleto
     except Exception:
         log.exception("Percorsi non aggiornati, riprovo al prossimo ciclo")
         _stato["percorsi_da_riprovare"] = True
 
 
+def elabora_interruzioni(interruzioni_url, ordinanze_url):
+    """
+    Riallinea il layer dei punti "Possibile interruzione sul percorso" ai
+    percorsi scritti all'ultimo giro e alle chiusure attive adesso.
+
+    Gira ad ogni ciclo, anche se gli XML non sono cambiati: una chiusura può
+    comparire (una frana appena inserita) o scattare a mezzanotte mentre i
+    mezzi sono già in viaggio. Ma il calcolo è locale e il layer si tocca solo
+    se il risultato cambia (impronta), quindi a regime costa una query alle
+    ordinanze ogni AGGIORNAMENTO_MIN minuti e nient'altro.
+
+    Le ordinanze si riscaricano ogni AGGIORNAMENTO_MIN minuti; se lo
+    scaricamento fallisce si continua con l'ultima copia buona. Senza nessuna
+    copia (mai scaricate) il layer dei punti resta com'è. Come per i
+    percorsi, un errore qui non tocca mai il resto del ciclo.
+    """
+    from interruzioni import (
+        AGGIORNAMENTO_MIN, RIPROVA_DOPO_ERRORE_S, CAMPI_ORDINANZE,
+        ChiaviDaConservare, chiusure_da_query, costruisci_punti,
+        impronta_punti, where_ordinanze,
+    )
+
+    adesso = int(time.time() * 1000)
+    if adesso >= _stato["ordinanze_prossimo_ms"]:
+        try:
+            from arcgis_client import query_linee
+            risposta = query_linee(ordinanze_url, where_ordinanze(adesso), CAMPI_ORDINANZE)
+            _stato["chiusure"] = chiusure_da_query(risposta)
+            _stato["ordinanze_prossimo_ms"] = adesso + AGGIORNAMENTO_MIN * 60 * 1000
+            log.info("Ordinanze aggiornate: %s chiusure candidate", len(_stato["chiusure"]))
+        except Exception as errore:
+            _stato["ordinanze_prossimo_ms"] = adesso + RIPROVA_DOPO_ERRORE_S * 1000
+            log.warning("Ordinanze non scaricate (%s): %s", errore,
+                        "uso la copia precedente" if _stato["chiusure"] is not None
+                        else "nessuna copia, punti lasciati come sono")
+
+    if _stato["chiusure"] is None:
+        return
+
+    try:
+        punti = costruisci_punti(_stato["percorsi_feature"], _stato["chiusure"], adesso)
+        impronta = impronta_punti(punti, _stato["percorsi_conservati"])
+        if impronta == _stato["interruzioni_impronta"]:
+            return
+        riallinea(
+            interruzioni_url, "interruzioni", punti,
+            campo_chiave="Chiave_punto", where="1=1", guardia=False,
+            conserva=ChiaviDaConservare(_stato["percorsi_conservati"]),
+        )
+        _stato["interruzioni_impronta"] = impronta
+    except Exception:
+        log.exception("Possibili interruzioni non aggiornate, riprovo al prossimo ciclo")
+
+
 # ---------------------------------------------------------------------------
 # Ciclo
 # ---------------------------------------------------------------------------
-def elabora(cartella, layer_urls, forza=False, dry_run=False, percorsi_url=None):
+def elabora(cartella, layer_urls, forza=False, dry_run=False, percorsi_url=None,
+            interruzioni=None):
     """
     Elabora i due XML, saltando quelli non cambiati dall'ultimo giro.
 
@@ -419,6 +482,10 @@ def elabora(cartella, layer_urls, forza=False, dry_run=False, percorsi_url=None)
 
     percorsi_url (facoltativo): layer a linee dei percorsi stradali verso gli
     interventi (vedi percorsi.py). Senza, la funzionalità è spenta.
+
+    interruzioni (facoltativo): coppia (layer dei punti, layer a linee delle
+    ordinanze) per le possibili interruzioni sui percorsi (vedi
+    interruzioni.py). Ha senso solo con percorsi_url.
     """
     if isinstance(layer_urls, str):
         layer_urls = [layer_urls]
@@ -496,6 +563,11 @@ def elabora(cartella, layer_urls, forza=False, dry_run=False, percorsi_url=None)
         # entrambi (il layer già aggiornato risulterà solo "senza differenze").
         _stato["hash"][percorso] = impronta
 
+    # Dopo i percorsi, e ad ogni ciclo anche se gli XML non sono cambiati:
+    # le chiusure cambiano per conto loro (vedi elabora_interruzioni).
+    if interruzioni and percorsi_url and not dry_run:
+        elabora_interruzioni(*interruzioni)
+
 
 def configura_log_su_file():
     """
@@ -558,8 +630,24 @@ def main():
     if percorsi_url:
         log.info("Percorsi stradali attivi su %s", percorsi_url)
 
+    # Possibili interruzioni sui percorsi: servono entrambi i layer (punti da
+    # scrivere, ordinanze da leggere) e i percorsi accesi.
+    interruzioni_url = os.environ.get("ARCGIS_INTERRUZIONI_LAYER_URL", "").rstrip("/")
+    ordinanze_url = os.environ.get("ARCGIS_ORDINANZE_LAYER_URL", "").rstrip("/")
+    interruzioni = None
+    if interruzioni_url or ordinanze_url:
+        if not (interruzioni_url and ordinanze_url):
+            log.warning("Interruzioni spente: servono sia ARCGIS_INTERRUZIONI_LAYER_URL "
+                        "sia ARCGIS_ORDINANZE_LAYER_URL")
+        elif not percorsi_url:
+            log.warning("Interruzioni spente: servono i percorsi (ARCGIS_PERCORSI_LAYER_URL)")
+        else:
+            interruzioni = (interruzioni_url, ordinanze_url)
+            log.info("Possibili interruzioni attive su %s", interruzioni_url)
+
     if args.dry_run or args.once:
-        elabora(cartella, layer_urls, forza=True, dry_run=args.dry_run, percorsi_url=percorsi_url)
+        elabora(cartella, layer_urls, forza=True, dry_run=args.dry_run,
+                percorsi_url=percorsi_url, interruzioni=interruzioni)
         return
 
     percorso_log = configura_log_su_file()
@@ -567,7 +655,8 @@ def main():
              cartella, args.intervallo, percorso_log)
     while True:
         try:
-            elabora(cartella, layer_urls, percorsi_url=percorsi_url)
+            elabora(cartella, layer_urls, percorsi_url=percorsi_url,
+                    interruzioni=interruzioni)
         except Exception:
             # Un errore di rete o un timeout non devono fermare il servizio:
             # si logga e si riprova al giro dopo.

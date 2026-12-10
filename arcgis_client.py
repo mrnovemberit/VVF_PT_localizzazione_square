@@ -110,6 +110,34 @@ def query_poligoni(layer_url: str, out_fields: str) -> dict:
     return data
 
 
+def query_linee(layer_url: str, where: str, out_fields: str) -> dict:
+    """
+    Query con geometria in WGS84 (outSR=4326) e filtro libero: serve per le
+    chiusure del layer delle ordinanze (vedi interruzioni.py). Restituisce
+    l'intera risposta. Se le feature superano il limite del servizio (2000)
+    lo si logga: col filtro sulle date sono poche decine.
+    """
+    resp = requests.get(
+        f"{layer_url.rstrip('/')}/query",
+        params={
+            "where": where,
+            "outFields": out_fields,
+            "returnGeometry": "true",
+            "outSR": "4326",
+            "f": "json",
+            "token": get_arcgis_token(),
+        },
+        timeout=TIMEOUT,
+    )
+    resp.raise_for_status()
+    data = resp.json()
+    if "error" in data:
+        raise RuntimeError(f"Errore query ArcGIS: {data['error']}")
+    if data.get("exceededTransferLimit"):
+        log.warning("Query su %s troncata dal limite del servizio", layer_url)
+    return data
+
+
 def descrivi_layer(layer_url: str) -> dict:
     """Definizione del layer (campi, capacita' di modifica, tipo di geometria)."""
     resp = requests.get(

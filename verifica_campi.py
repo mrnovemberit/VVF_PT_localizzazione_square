@@ -66,45 +66,65 @@ CAMPI_PERCORSI = {
 }
 
 
-def verifica_layer_percorsi(layer_url):
-    """Stesso controllo del layer principale, per il layer a linee dei percorsi."""
+# Layer facoltativo delle possibili interruzioni (ARCGIS_INTERRUZIONI_LAYER_URL),
+# a punti: vedi interruzioni.py.
+CAMPI_INTERRUZIONI = {
+    "Chiave_punto": (("esriFieldTypeString",), 150),
+}
+
+# Campi letti dal layer delle ordinanze (ARCGIS_ORDINANZE_LAYER_URL), in sola
+# lettura: se qualcuno li rinomina, le chiusure non si troverebbero più.
+CAMPI_ORDINANZE = {
+    "Tipologia_Interruzione": (("esriFieldTypeString",), None),
+    "Inizio": (("esriFieldTypeDate",), None),
+    "Fine": (("esriFieldTypeDate",), None),
+    "EditDate": (("esriFieldTypeDate",), None),
+}
+
+
+def verifica_layer_accessorio(layer_url, etichetta, geometria, campi, scrittura=True):
+    """
+    Stesso controllo del layer principale, per i layer facoltativi (percorsi,
+    interruzioni, ordinanze). scrittura=False per un layer solo da leggere.
+    """
     definizione = descrivi_layer(layer_url)
     sul_layer = {c["name"]: c for c in definizione.get("fields", [])}
     problemi = []
 
-    print("\nLayer percorsi: {}".format(definizione.get("name", "?")))
+    print("\nLayer {}: {}".format(etichetta.lower(), definizione.get("name", "?")))
     print("Geometria: {}".format(definizione.get("geometryType", "?")))
 
-    if definizione.get("geometryType") != "esriGeometryPolyline":
-        problemi.append("Il layer dei percorsi non è di tipo Linea")
+    if definizione.get("geometryType") != geometria:
+        problemi.append("{}: il layer non è di tipo {}".format(
+            etichetta, {"esriGeometryPolyline": "Linea", "esriGeometryPoint": "Punto"}.get(geometria, geometria)))
 
     capacita = definizione.get("capabilities", "")
-    for necessaria in ("Create", "Update", "Delete"):
+    for necessaria in (("Create", "Update", "Delete") if scrittura else ("Query",)):
         if necessaria not in capacita:
             problemi.append(
-                "Percorsi: modifica non abilitata, manca '{}' fra le capacità ({})".format(
-                    necessaria, capacita or "nessuna"
+                "{}: manca '{}' fra le capacità ({})".format(
+                    etichetta, necessaria, capacita or "nessuna"
                 )
             )
 
-    for nome, (tipi_ammessi, lunghezza_minima) in CAMPI_PERCORSI.items():
+    for nome, (tipi_ammessi, lunghezza_minima) in campi.items():
         campo = sul_layer.get(nome)
         if campo is None:
             simile = [n for n in sul_layer if n.lower() == nome.lower()]
             problemi.append(
-                "Percorsi: campo '{}' scritto come '{}', va rinominato".format(nome, simile[0])
-                if simile else "Percorsi: campo '{}' mancante".format(nome)
+                "{}: campo '{}' scritto come '{}', va rinominato".format(etichetta, nome, simile[0])
+                if simile else "{}: campo '{}' mancante".format(etichetta, nome)
             )
         elif campo["type"] not in tipi_ammessi:
             problemi.append(
-                "Percorsi: campo '{}' di tipo {}, atteso {}".format(
-                    nome, campo["type"], " o ".join(tipi_ammessi)
+                "{}: campo '{}' di tipo {}, atteso {}".format(
+                    etichetta, nome, campo["type"], " o ".join(tipi_ammessi)
                 )
             )
         elif lunghezza_minima and (campo.get("length") or 0) < lunghezza_minima:
             problemi.append(
-                "Percorsi: campo '{}' lungo {}, servono almeno {} caratteri".format(
-                    nome, campo.get("length"), lunghezza_minima
+                "{}: campo '{}' lungo {}, servono almeno {} caratteri".format(
+                    etichetta, nome, campo.get("length"), lunghezza_minima
                 )
             )
     return problemi
@@ -203,7 +223,19 @@ def main():
 
     percorsi_url = os.environ.get("ARCGIS_PERCORSI_LAYER_URL", "").rstrip("/")
     if percorsi_url:
-        problemi += verifica_layer_percorsi(percorsi_url)
+        problemi += verifica_layer_accessorio(
+            percorsi_url, "Percorsi", "esriGeometryPolyline", CAMPI_PERCORSI)
+
+    interruzioni_url = os.environ.get("ARCGIS_INTERRUZIONI_LAYER_URL", "").rstrip("/")
+    if interruzioni_url:
+        problemi += verifica_layer_accessorio(
+            interruzioni_url, "Interruzioni", "esriGeometryPoint", CAMPI_INTERRUZIONI)
+
+    ordinanze_url = os.environ.get("ARCGIS_ORDINANZE_LAYER_URL", "").rstrip("/")
+    if ordinanze_url:
+        problemi += verifica_layer_accessorio(
+            ordinanze_url, "Ordinanze", "esriGeometryPolyline", CAMPI_ORDINANZE,
+            scrittura=False)
 
     if problemi:
         print("Da sistemare:\n")
