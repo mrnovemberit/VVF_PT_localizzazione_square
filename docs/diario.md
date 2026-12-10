@@ -1,5 +1,82 @@
 # Diario di sessione
 
+## 10/12/2026 — Telefoni ALFA1 e ALFA2 su app Traccar, vecchi punti Telegram rimossi
+
+Iniziata la sera del 09/12 e finita dopo mezzanotte. Collegati i due telefoni
+reali (due Samsung Galaxy A33 5G) al canale `/posizione` e tolti i vecchi
+punti Telegram di ALFA 1 e ALFA 2.
+
+**Procedura per ogni telefono** (ripetibile, un passo alla volta)
+
+- Token nuovo (`secrets.token_urlsafe(24)`), riga `NOME=token` aggiunta in coda a
+  `DEVICE_TOKENS` su Render (virgola, niente spazi): il riavvio dura 1-2
+  minuti, quindi non si fa durante un monitoraggio. Verificato il servizio con
+  `/` (200) e `/posizione` senza token (401).
+- Traccar Client: Device identifier = solo il token (senza `NOME=`), Server URL
+  `https://vvf-pt-localizzazione-square.onrender.com/posizione`, precisione Alta,
+  distanza disabilitata, intervallo 30, **invio da fermo 60**, buffering offline e
+  wake lock accesi, "usa servizi di localizzazione di sistema" lasciato **spento**
+  (default, come in tutti i test).
+- Batteria Samsung: App → Traccar Client → Batteria "Senza restrizioni";
+  Assistenza dispositivo → Batteria → Limiti di utilizzo in background,
+  "Metti in stop le app non utilizzate" spento (o app in "mai in stop"); posizione
+  "sempre" e precisa; "Mantieni aperta" nelle app recenti.
+
+**ALFA2 (OBJECTID 14)**
+
+- Primo upload: 401, cioè token diverso tra app e Render (copia/maiuscola
+  automatica); corretto, poi 200. Il punto è arrivato sul layer in 25 s.
+- "Invio posizione da fermo" era **disabilitato (0)**: con 0 da fermo il telefono
+  non invia, e dopo 15 minuti l'operatore sparirebbe dalla mappa per il filtro su
+  `Data_ora`. Impostato 60.
+- Monitoraggio di un'ora, telefono fermo sul tavolo, schermo spento, senza
+  caricabatterie (22:22-23:22): **30 aggiornamenti, gap mediano 105 s** (non 60:
+  causa non verificata, forse Android che raggruppa gli invii), **nessuno stop**,
+  `Moving_status` "fermo" 30 su 30, deriva GPS massima 36 m (fix a precisione
+  100 m), `Direzione` 0 o bloccata a 304°. Il gap massimo di 674 s è un
+  **artefatto**: 129 errori di lettura consecutivi del mio PC verso ArcGIS
+  (23:00-23:10 circa), non un silenzio del telefono.
+- "Geofence registered" nel registro dell'app: interpretato come rilevamento delle
+  fermate (l'app piazza un perimetro e passa all'invio da fermo). Interpretazione
+  mia, non verificata nelle pagine di Traccar.
+
+**ALFA1 (OBJECTID 15)**
+
+- Stesso modello, stessa procedura: in funzione in pochi minuti. Poi silenzio:
+  ultimo aggiornamento 00:21:51, "geofence registered" alle 00:22:35, nessun invio
+  per 11 minuti mentre ALFA2 continuava (esclusi server e rete). Causa: l'invio da
+  fermo era rimasto a **0**. Impostato 60 e riavviato il servizio: 5 aggiornamenti,
+  gap 102-109 s (mediano 104), "fermo" 5 su 5, deriva massima 9,2 m.
+
+**Pulizia del layer**
+
+- Vecchio ALFA 2 Telegram (OBJECTID 2, ID 648946058): era ancora aggiornato 24
+  minuti prima, quindi condivisione Telegram attiva. Fermata sul telefono; controllo
+  di 17 minuti (0 aggiornamenti, ultimo 44 min prima) e cancellazione solo dopo aver
+  riverificato nome e ID. Se si cancella con la condivisione viva, la riga si ricrea
+  al primo update.
+- Vecchio ALFA 1 Telegram (OBJECTID 4, ID 648539617, fermo da 4 giorni): cancellato
+  da Massi stesso. `TEST1` (OBJECTID 13) lasciato apposta.
+- Layer ora: Funzionario di Guardia, Mike 1, SIERRA 1 (Telegram, fermi da
+  settimane), TEST1, ALFA1, ALFA2.
+
+**Altro**
+
+- Commit `bc4fc7a` (`gunicorn.conf.py`: access log senza query string, quindi niente
+  token né coordinate nei log di Render), fatto da un'altra chat, presente su main.
+- Spiegato a Massi il significato dei campi del layer: `Moving_status` dalla sola
+  distanza dal punto precedente (soglia max(15 m, 2× precisione)), `Direzione`
+  scritta solo se l'app la manda (Traccar manda 0 da fermo), `LiveUntil` vuoto per
+  le app, `Data_ora` = ora di arrivo al server.
+
+**Aperto**
+
+- Ritocchi proposti e non fatti: `Moving_status` dalla velocità dell'app e
+  `Direzione` solo in movimento.
+- Tre righe Telegram vecchie da sostituire quando i loro operatori passano all'app.
+- Un turno intero in servizio coi due telefoni (batteria, copertura); Telegram resta
+  disponibile come ripiego. Informativa agli operatori.
+
 ## 08/12/2026 — Posizioni da app Android dedicata: endpoint `/posizione` e primi test
 
 Partita dall'idea di Massi di sostituire la condivisione live di Telegram (che

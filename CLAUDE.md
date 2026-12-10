@@ -27,7 +27,13 @@ app.py --OAuth2 + applyEdits--> Feature Layer ArcGIS Online --> Webmap
   telefono in `DEVICE_TOKENS` su Render (`NOME=token,NOME2=token`): il nome
   viene dal token; vuota = endpoint spento (404). Sul telefono: Server URL
   `.../posizione` (senza `/` finale, dà 404) e Device identifier = solo il
-  token. Mai coordinate né token nei log.
+  token. Mai coordinate né token nei log (`gunicorn.conf.py` toglie la query
+  dall'access log).
+- **Checklist nuovo telefono** (Traccar Client): Device identifier = solo
+  token, precisione Alta, distanza disabilitata, intervallo 30, **invio da
+  fermo 60** (a 0 da fermo non invia e dopo 15 min sparisce dalla mappa),
+  buffering e wake lock accesi. Batteria Samsung "Senza restrizioni" e stop app
+  non usate spento; Redmi avvio automatico e scheda bloccata.
 - `upsert_position` cerca la feature per `OperatorID` e fa `applyEdits`: un
   punto per operatore, che si sposta. `OperatorID` è un **intero**: ID
   Telegram (positivo) o intero negativo derivato dal nome (crc32) per le app.
@@ -58,10 +64,11 @@ tempo su Render (`https://vvf-pt-localizzazione-square.onrender.com`).
 
 ### Flusso 1 — posizioni
 
-- [ ] **Test coi telefoni reali delle squadre** (marche diverse): nomi, voci
-      in `DEVICE_TOKENS` (ogni modifica riavvia Render); Telegram resta in
-      parallelo finché non c'è un turno intero. Prima: cancellare `TEST1`
-      dal layer; informativa agli operatori (dati personali)
+- [ ] **Un turno intero in servizio** con `ALFA1` e `ALFA2` (batteria,
+      copertura); Telegram resta come ripiego. Poi sostituire le righe
+      Telegram vecchie (Funzionario di Guardia, Mike 1, SIERRA 1) con app e
+      token (ogni modifica a `DEVICE_TOKENS` riavvia Render). `TEST1` resta.
+      Informativa agli operatori (dati personali)
 - [ ] Ritocchi `/posizione`: `Moving_status` dalla velocità dell'app (ora
       falsi "in movimento" da fermo), `Direzione` solo in movimento
 - [ ] Cold start di Render con aggiornamenti ogni 30 s; renderer "Valori
@@ -80,30 +87,27 @@ tempo su Render (`https://vvf-pt-localizzazione-square.onrender.com`).
 
 ### Completato
 
-- **Endpoint `/posizione` per app Android** il 08/12/2026: token per
-  telefono, `OperatorID` intero negativo. Prova con un Redmi: un'ora a
-  schermo spento, gap mediano 32 s, nessun gap > 5 min (Telegram: 7-15 min);
-  test da fermo lungo (Doze) interrotto. Dettagli nel diario.
-- **Percorsi stradali sede→intervento** il 05/12/2026 (exe installato in
-  sala operativa il 06/12, visto funzionare con un intervento vero su
-  `.env.charlie`). Dettagli nel diario.
-- **08/09/2026** geocoding Nominatim per le posizioni stimate; **03/09/2026**
-  fuori provincia (ISTAT), campi allineati su `_charlie_test`, exe
-  autosufficiente. Dettagli nel diario.
+- **ALFA1 e ALFA2 su app Traccar** il 10/12/2026: due Samsung A33 5G, vecchi
+  punti Telegram rimossi; da fermo gap mediano ~105 s, nessuno stop.
+- **Endpoint `/posizione`** il 08/12/2026: token per telefono, prova con un
+  Redmi (un'ora a schermo spento, gap mediano 32 s; Telegram: 7-15 min).
+- **Percorsi stradali sede→intervento** il 05/12/2026; exe in sala operativa
+  dal 06/12, visto funzionare con un intervento vero (`.env.charlie`).
+- **08/09/2026** geocoding Nominatim; **03/09/2026** fuori provincia (ISTAT),
+  campi su `_charlie_test`, exe autosufficiente. Dettagli nel diario.
 
 ## Decisioni prese (e perché)
 
 - **Niente database esterno** per la mappa operatore→feature: si interroga
   ArcGIS ad ogni update (il filesystem di Render free non sopravvive ai
-  riavvii). **Pulizia "scaduti" via filtro webmap** su `Data_ora`, non un
-  cron. **Render free accettato** nonostante il cold start (30-60 s).
-- **Nomi campo**: `Data_ora`, non `Timestamp` (riservato in ArcGIS).
-- **App Android dedicata invece di Telegram** (08/12/2026, rivede la
-  decisione di agosto): foreground service e esclusione batteria reggono
-  molto meglio. Costo zero: i 9,95 $/mese di Traccar sono solo il loro
-  server in hosting. Si parte da Traccar Client (SDK se serve un'app
-  nostra); OwnTracks come alternativa. **Token per telefono**: nome dal
-  token, revoca togliendo la voce, confronto a tempo costante, ≥ 16 caratteri.
+  riavvii). Pulizia "scaduti" via filtro webmap su `Data_ora`, non un cron.
+  Render free accettato nonostante il cold start (30-60 s). Nomi campo:
+  `Data_ora`, non `Timestamp` (riservato).
+- **App Android dedicata invece di Telegram** (08/12/2026, rivede la decisione
+  di agosto): foreground service e esclusione batteria reggono molto meglio.
+  Costo zero (i 9,95 $/mese di Traccar sono solo il loro server). Traccar
+  Client, SDK se serve un'app nostra; OwnTracks come alternativa. **Token per
+  telefono**: nome dal token, revoca togliendo la voce, ≥ 16 caratteri.
 - **XML locali invece del dato nazionale**, con **riallineamento** invece di
   inseguire gli eventi: il layer si porta a coincidere col file
   (`adds`/`updates`/`deletes`). Guardie: riallineamento **per fase** e
@@ -112,10 +116,10 @@ tempo su Render (`https://vvf-pt-localizzazione-square.onrender.com`).
 - **Dati personali esclusi in fase di parsing**, non filtrati sulla mappa.
   **Un solo layer** per chiamate e interventi (campo `Fase`).
 - **Produzione (`Interventi_chiamate2_PT`) congelata al 21/08/2026 come
-  backup, si lavora solo su `.env.charlie`** (`--env-file` su
-  `sync_interventi.py`/`verifica_campi.py`: copia del layer per le prove). **`.exe` unico** invece di script + `.env` + venv:
-  credenziali incorporate solo in build, token di scrittura su un solo
-  layer, macchina fisicamente controllata.
+  backup, si lavora solo su `.env.charlie`** (`--env-file`: copia del layer per
+  le prove). **`.exe` unico** invece di script + `.env` + venv: credenziali
+  incorporate solo in build, token di scrittura su un solo layer, macchina
+  fisicamente controllata.
 - **Percorso per partenza (squadra+mezzo), non per intervento**
   (05/12/2026): ogni mezzo perde il suo percorso all'arrivo; un errore OSRM
   non blocca il riallineamento. **OSRM pubblico accettato** (06/12/2026):
@@ -143,23 +147,21 @@ https://services3.arcgis.com/MfVi0khS4tCyLmo3/arcgis/rest/services/Posizione_par
 ## Campi Feature Layer 2 (`Interventi_chiamate_PT`)
 
 Elenco completo in `LAYER_INTERVENTI.md`. Da ricordare: `Chiave`
-(`C-<n>-<GGMMAAAA>` / `I-<n>-<GGMMAAAA>`, la data serve perché il numero
-riparte da 1 ogni notte; più squadre sullo stesso intervento condividono un
-pin), `Fase` (chiamata / intervento), `Stato_oracle` (A/P/S, unico campo di
-stato; `sospeso` = nessuna squadra presente ma ancora nel file),
-`Posizione_stimata` (centroide del Comune se mancano le coordinate). Dati
-personali degli XML (`RICHIEDENTE`, `TELE_NUMERO`, `NOME`, `COGNOME`,
-`COGNOME_NOME`) non letti dal parser.
+(`C-<n>-<GGMMAAAA>` / `I-<n>-<GGMMAAAA>`, il numero riparte da 1 ogni notte; più
+squadre sullo stesso intervento condividono un pin), `Fase` (chiamata /
+intervento), `Stato_oracle` (A/P/S; `sospeso` = nessuna squadra presente ma
+ancora nel file), `Posizione_stimata` (centroide del Comune se mancano le
+coordinate). Dati personali degli XML (`RICHIEDENTE`, `TELE_NUMERO`, `NOME`,
+`COGNOME`, `COGNOME_NOME`) non letti dal parser.
 
 ## Stack tecnico
 
-- Bot Telegram: `@Vvf_Pistoia_tracking_bot` — link di avvio:
-  `https://t.me/Vvf_Pistoia_tracking_bot?start=vvf` (nome pubblico, il token
-  resta in `.env`)
-- Python 3, Flask, `requests`; Deploy: Render (free), region Frankfurt
-- Repository privato: `https://github.com/mrnovemberit/VVF_PT_localizzazione_square`
+- Bot Telegram `@Vvf_Pistoia_tracking_bot`, avvio:
+  `https://t.me/Vvf_Pistoia_tracking_bot?start=vvf` (token solo in `.env`)
+- Python 3, Flask, `requests`; Render (free), region Frankfurt; test locale con
+  `ngrok` (Telegram) o richieste dirette (`/posizione`)
+- Repository privato `https://github.com/mrnovemberit/VVF_PT_localizzazione_square`
   (questo file contiene l'URL reale del layer)
-- Test locale: `ngrok` per Telegram; `/posizione` con richieste dirette
 - `sync_interventi.py` gira sul PC del comando (Attività pianificata di
   Windows), non su Render: solo HTTPS in uscita
 
