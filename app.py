@@ -42,6 +42,11 @@ WEBHOOK_SECRET = os.environ.get("WEBHOOK_SECRET", "")
 # "ALFA1=token1,ALFA2=token2". Se vuoto l'endpoint /posizione resta spento.
 TOKEN_DISPOSITIVI = posizione_app.carica_token(os.environ.get("DEVICE_TOKENS", ""))
 
+# Stato "in movimento" per le app: da questa velocità in su (km/h), quando
+# l'app la manda; altrimenti uno spostamento oltre questa distanza minima (m)
+SOGLIA_VELOCITA_KMH = 5.0
+SOGLIA_DISTANZA_APP_M = 50.0
+
 
 # ---------------------------------------------------------------------------
 # Operazioni sul Feature Layer
@@ -57,7 +62,7 @@ def find_existing_feature(operator_id: str):
     trovate = query_features(
         ARCGIS_FEATURE_LAYER_URL,
         where=f"OperatorID='{operator_id}'",
-        out_fields="OBJECTID,Latitudine,Longitudine",
+        out_fields="OBJECTID,Latitudine,Longitudine,Data_ora",
     )
     return trovate[0] if trovate else None
 
@@ -73,24 +78,53 @@ def distanza_metri(lat1, lon1, lat2, lon2):
 
 
 def upsert_position(operator_id: str, operator_name: str, lat: float, lon: float,
-                     live_period=None, heading=None, horizontal_accuracy=None):
-    """Crea o aggiorna la posizione dell'operatore sul Feature Layer."""
+                     live_period=None, heading=None, horizontal_accuracy=None,
+                     da_app=False, velocita_kmh=None):
+    """
+    Crea o aggiorna la posizione dell'operatore sul Feature Layer.
+
+    `da_app` = posizione da app dedicata (Traccar/OwnTracks): lì lo stato si
+    ricava dalla velocità misurata dal telefono quando c'è, e la Direzione si
+    scrive solo in movimento. Telegram (da_app=False) resta con la regola
+    della sola distanza.
+    """
     now_ms = int(time.time() * 1000)
     live_until_ms = now_ms + (live_period * 1000) if live_period else None
 
     existing = find_existing_feature(operator_id)
 
-    # Soglia dinamica: almeno 15m, o il doppio della precisione GPS se questa
-    # è più larga (evita falsi "in movimento" per il solo rumore del GPS)
+    distanza = None
     if existing and existing.get("Latitudine") is not None and existing.get("Longitudine") is not None:
-        soglia = max(15.0, 2 * horizontal_accuracy) if horizontal_accuracy else 15.0
         distanza = distanza_metri(existing["Latitudine"], existing["Longitudine"], lat, lon)
+
+    if da_app and velocita_kmh is not None:
+        # La velocità del GPS non risente dei salti di posizione: è il dato
+        # più affidabile per dire se il mezzo si muove
+        moving_status = "in movimento" if velocita_kmh >= SOGLIA_VELOCITA_KMH else "fermo"
+        regola = f"velocità {velocita_kmh:.0f} km/h"
+    elif distanza is not None:
+        # Soglia dinamica: un minimo fisso, o il doppio della precisione se più
+        # larga (evita falsi "in movimento" per il solo rumore del GPS). Per le
+        # app il minimo è più alto: senza velocità l'app è quasi sempre ferma,
+        # e un salto di 20-30 m con buona precisione non è una partenza.
+        minimo = SOGLIA_DISTANZA_APP_M if da_app else 15.0
+        soglia = max(minimo, 2 * horizontal_accuracy) if horizontal_accuracy else minimo
         moving_status = "in movimento" if distanza > soglia else "fermo"
-        log.info("Operatore %s: distanza %.1fm, soglia %.1fm -> %s",
-                  operator_id, distanza, soglia, moving_status)
+        regola = f"soglia {soglia:.1f}m"
     else:
         # Prima posizione ricevuta, non c'è ancora un punto precedente da confrontare
         moving_status = "fermo"
+        regola = "prima posizione"
+
+    # Velocità stimata da distanza e tempo: solo nel log, per controllare che
+    # l'unità di `speed` dell'app sia quella attesa (nodi). Nessuna coordinata.
+    stima = ""
+    if distanza is not None and existing.get("Data_ora"):
+        secondi = (now_ms - existing["Data_ora"]) / 1000
+        if secondi > 0:
+            stima = f", stimata {distanza / secondi * 3.6:.0f} km/h su {secondi:.0f}s"
+    log.info("Operatore %s: distanza %s, %s%s -> %s", operator_id,
+             f"{distanza:.1f}m" if distanza is not None else "-", regola, stima, moving_status)
 
     attributes = {
         "OperatorID": operator_id,
@@ -103,7 +137,11 @@ def upsert_position(operator_id: str, operator_name: str, lat: float, lon: float
     }
     if live_until_ms:
         attributes["LiveUntil"] = live_until_ms
-    if heading is not None:
+    if da_app and moving_status == "fermo":
+        # Da fermo la direzione non ha senso: la svuotiamo invece di lasciare
+        # sul layer l'ultima ricevuta in marcia
+        attributes["Direzione"] = None
+    elif heading is not None:
         attributes["Direzione"] = heading
     if horizontal_accuracy is not None:
         attributes["Precisione_m"] = horizontal_accuracy
@@ -230,13 +268,6 @@ def posizione():
         log.warning("/posizione: token non valido, richiesta rifiutata")
         return jsonify({"ok": False}), 401
 
-    # Diagnostica: solo i NOMI dei campi ricevuti, mai i valori (token e
-    # coordinate restano fuori dai log). Serve a vedere se l'app manda `speed`.
-    campi = set(request.values.keys())
-    if isinstance(corpo, dict):
-        campi |= {f"json.{k}" for k in corpo.keys()}
-    log.info("/posizione da %s, campi ricevuti: %s", nome, ", ".join(sorted(campi)))
-
     try:
         if isinstance(corpo, dict) and "_type" in corpo:
             dati = posizione_app.da_owntracks(corpo)
@@ -255,7 +286,8 @@ def posizione():
         # confronto tra i due canali ogni operatore compare con due punti
         upsert_position(posizione_app.id_operatore(nome), nome, dati["lat"], dati["lon"],
                          heading=dati["direzione"],
-                         horizontal_accuracy=dati["precisione"])
+                         horizontal_accuracy=dati["precisione"],
+                         da_app=True, velocita_kmh=dati["velocita_kmh"])
     except Exception:
         log.exception("Errore scrivendo su ArcGIS (app %s)", nome)
         return jsonify({"ok": False}), 500

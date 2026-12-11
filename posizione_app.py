@@ -80,7 +80,11 @@ def _numero(valore):
     return n if math.isfinite(n) else None
 
 
-def _normalizza(lat, lon, precisione, direzione):
+# Traccar Client (protocollo OsmAnd) manda `speed` in nodi
+NODI_IN_KMH = 1.852
+
+
+def _normalizza(lat, lon, precisione, direzione, velocita_kmh=None):
     lat, lon = _numero(lat), _numero(lon)
     if lat is None or lon is None:
         raise ValueError("coordinate mancanti o non numeriche")
@@ -92,13 +96,23 @@ def _normalizza(lat, lon, precisione, direzione):
     direzione = _numero(direzione)
     if direzione is not None and not (0 <= direzione <= 360):
         direzione = None
-    return {"lat": lat, "lon": lon, "precisione": precisione, "direzione": direzione}
+    # Velocità assente = l'app non l'aveva (da fermo o senza fix GPS): resta None
+    if velocita_kmh is not None and velocita_kmh < 0:
+        velocita_kmh = None
+    return {"lat": lat, "lon": lon, "precisione": precisione, "direzione": direzione,
+            "velocita_kmh": velocita_kmh}
 
 
 def da_osmand(parametri) -> dict:
-    """Formato di Traccar Client: lat, lon, accuracy, bearing (query o form)."""
+    """
+    Formato di Traccar Client: lat, lon, accuracy, bearing, speed (query o
+    form). `speed` (nodi) e `bearing` arrivano solo in movimento con fix GPS:
+    da fermo o con posizione da rete l'app li omette (verificato 11/12/2026).
+    """
+    nodi = _numero(parametri.get("speed"))
     return _normalizza(parametri.get("lat"), parametri.get("lon"),
-                       parametri.get("accuracy"), parametri.get("bearing"))
+                       parametri.get("accuracy"), parametri.get("bearing"),
+                       nodi * NODI_IN_KMH if nodi is not None else None)
 
 
 def da_owntracks(corpo: dict) -> dict | None:
@@ -108,5 +122,6 @@ def da_owntracks(corpo: dict) -> dict | None:
     """
     if corpo.get("_type") != "location":
         return None
+    # OwnTracks: `vel` è già in km/h
     return _normalizza(corpo.get("lat"), corpo.get("lon"),
-                       corpo.get("acc"), corpo.get("cog"))
+                       corpo.get("acc"), corpo.get("cog"), _numero(corpo.get("vel")))
