@@ -23,12 +23,11 @@ app.py --OAuth2 + applyEdits--> Feature Layer ArcGIS Online --> Webmap
 - **Telegram**: il bot è solo un "recapito" verso `/telegram-webhook`
   (`message.location` = prima condivisione, `edited_message` = aggiornamenti).
 - **App Android** (dal 08/12/2026): `/posizione` accetta Traccar Client
-  (OsmAnd) e OwnTracks (JSON); parsing in `posizione_app.py`. Un token per
-  telefono in `DEVICE_TOKENS` su Render (`NOME=token,NOME2=token`): il nome
-  viene dal token; vuota = endpoint spento (404). Sul telefono: Server URL
-  `.../posizione` (senza `/` finale, dà 404) e Device identifier = solo il
-  token. Mai coordinate né token nei log (`gunicorn.conf.py` toglie la query
-  dall'access log).
+  (OsmAnd) e OwnTracks (JSON); parsing in `posizione_app.py`. Token per
+  telefono in `DEVICE_TOKENS` su Render (`NOME=token,NOME2=token`, nome dal
+  token, vuota = 404). Server URL `.../posizione` senza `/` finale. Mai
+  coordinate né token nei log (`gunicorn.conf.py` toglie la query).
+  `Moving_status` lo calcola il server, vedi tabella campi.
 - **Checklist nuovo telefono** (Traccar Client): Device identifier = solo
   token, precisione Alta, distanza disabilitata, intervallo 30, **invio da
   fermo 60** (a 0 da fermo non invia e dopo 15 min sparisce dalla mappa),
@@ -57,10 +56,9 @@ Software Oracle --2 XML rigenerati ad ogni modifica--> sync_interventi.py (polli
   (prima parola della squadra: ALFA=Pistoia, MIKE=Montecatini, DELTA=Pescia,
   SIERRA=San Marcello, `SEDI` in `percorsi.py`). Mai con `Posizione_stimata`.
 - **Possibili interruzioni** (facoltative, `ARCGIS_INTERRUZIONI_LAYER_URL` +
-  `ARCGIS_ORDINANZE_LAYER_URL`): layer a punti `Interruzioni_percorsi_PT`, un
-  punto dove un percorso corre su una linea "Interruzione totale" del layer
-  `ORDINANZE_STRADE/1` (sola lettura, riscaricato ogni 15 min). Regole in
-  `interruzioni.py` e in `LAYER_INTERVENTI.md` sez. 9.
+  `ARCGIS_ORDINANZE_LAYER_URL`): punti `Interruzioni_percorsi_PT` dove un
+  percorso corre su un'"Interruzione totale" di `ORDINANZE_STRADE/1`. Regole
+  in `interruzioni.py` e `LAYER_INTERVENTI.md` sez. 9.
 
 ## Stato attuale del progetto
 
@@ -74,8 +72,6 @@ tempo su Render (`https://vvf-pt-localizzazione-square.onrender.com`).
       Telegram vecchie (Funzionario di Guardia, Mike 1, SIERRA 1) con app e
       token (ogni modifica a `DEVICE_TOKENS` riavvia Render). `TEST1` resta.
       Informativa agli operatori (dati personali)
-- [ ] Ritocchi `/posizione`: `Moving_status` dalla velocità dell'app (ora
-      falsi "in movimento" da fermo), `Direzione` solo in movimento
 - [ ] Cold start di Render con aggiornamenti ogni 30 s; renderer "Valori
       unici" su `Moving_status` nella webmap
 
@@ -92,14 +88,14 @@ tempo su Render (`https://vvf-pt-localizzazione-square.onrender.com`).
 
 ### Completato
 
+- **Stato fermo/in movimento dalla velocità dell'app** l'11/12/2026: verificato
+  in servizio, campi `Velocita_kmh`, `Batteria_pct`, `In_carica`. Dettagli nel diario.
 - **ALFA1 e ALFA2 su app Traccar** il 10/12/2026: due Samsung A33 5G, vecchi
   punti Telegram rimossi; da fermo gap mediano ~105 s, nessuno stop.
 - **Endpoint `/posizione`** il 08/12/2026: token per telefono, prova con un
   Redmi (un'ora a schermo spento, gap mediano 32 s; Telegram: 7-15 min).
 - **Percorsi stradali sede→intervento** il 05/12/2026; exe in sala operativa
   dal 06/12, visto funzionare con un intervento vero (`.env.charlie`).
-- **08/09/2026** geocoding Nominatim; **03/09/2026** fuori provincia (ISTAT),
-  campi su `_charlie_test`, exe autosufficiente. Dettagli nel diario.
 
 ## Decisioni prese (e perché)
 

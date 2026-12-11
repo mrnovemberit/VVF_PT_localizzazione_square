@@ -1,5 +1,81 @@
 # Diario di sessione
 
+## 11/12/2026 — Stato fermo/in movimento dalla velocità dell'app
+
+Iniziata il 10/12 mattina col turno in servizio, finita l'11/12. Primo
+servizio vero di ALFA1 e ALFA2 su Traccar Client.
+
+**Analisi del turno (10/12, 11:07-11:14, polling del layer ogni 5 s)**
+
+- ALFA1 in marcia (~7 km in 6 min): 10 aggiornamenti, gap mediano 37 s, max
+  61 s. ALFA2 fermo: 8 aggiornamenti, gap mediano 49 s, max 105 s. Nessuno stop.
+- `Moving_status` sbagliato in entrambi i sensi con la regola della sola
+  distanza (soglia max(15 m, 2× precisione)):
+  - ALFA1 "fermo" in marcia: tra le 11:09 e le 11:11 precisione 300-400 m
+    (valori tondi: posizione da rete, GPS perso) → soglia 800 m, spostamenti
+    veri di 445 e 748 m finiti "fermo"; `Direzione` rimasta bloccata a 164;
+  - ALFA2 "in movimento" da fermo: salto GPS di 26 m con precisione 7 m.
+
+**Cosa manda Traccar Client** (commit `b539e32`, log dei soli nomi dei campi,
+mai valori)
+
+- Da fermo: `accuracy, altitude, batt, charge, id, lat, lon, timestamp`.
+- In marcia con GPS: in più `bearing` e `speed`. Agente HTTP `ktor-client`
+  (versione recente dell'app). Il monitor di attesa movimento 21:03-00:03 del
+  10/12 non ha visto uscite; la conferma è arrivata dal log di Massi l'11/12.
+- Conclusione: `speed` e `bearing` assenti non sono un errore, vuol dire
+  "fermo o senza fix GPS".
+
+**Modifiche a `/posizione` (solo app; Telegram invariato)**
+
+- `fddd62e` — `Moving_status` dalla velocità: `speed` (nodi × 1,852) ≥ 5 km/h
+  = in movimento; senza `speed` distanza > max(50 m, 2× precisione) (minimo
+  alzato da 15 a 50 m contro i salti GPS da fermo). Il log riporta velocità
+  dell'app e velocità stimata da distanza/tempo (niente coordinate). Tolto il
+  log diagnostico dei campi.
+- `1504507` — `Batteria_pct` (Integer, da `batt`) e `In_carica` (Text sì/no, da
+  `charge`; OwnTracks `batt`/`bs`).
+- `60ef845` — `Velocita_kmh` (Integer), vuota quando l'app non manda `speed`.
+- `8ac205a` — `Direzione` per le app: solo quella dell'ultimo invio e solo in
+  movimento, altrimenti vuota (prima in marcia senza `bearing` restava quella
+  dell'invio precedente).
+- I tre campi nuovi li ha creati Massi su ArcGIS; verificati popolati alle
+  10:28 dell'11/12 (ALFA1 98 % no, ALFA2 100 % sì). ArcGIS scarta in silenzio
+  gli attributi senza campo, quindi il deploy non dipendeva dall'ordine.
+- Ogni modifica provata a secco con layer finto in memoria (marcia, rallentamento,
+  salto GPS, posizione da rete, valori sbagliati, Telegram, OwnTracks): 0 errori.
+
+**Monitoraggio di verifica (11/12, 10:39-11:16, 82 aggiornamenti)**
+
+- ALFA1 (manovre lente 5-30 km/h con soste): 61 aggiornamenti, gap mediano
+  32 s, max 63 s. ALFA2 fermo sotto carica: 21, gap mediano ~106 s (più dei
+  60 s impostati, come il 10/12; dentro il filtro di 15 min).
+- Velocità app vs calcolata da spostamento: 17/19, 12/11, 10/10, 7/9, 10/12,
+  2/2 km/h → **unità in nodi confermata**. Unico scarto 10/2 su un gap di 63 s
+  con sosta (istantanea contro media).
+- Direzione app vs rotta calcolata: scarto 6-35°, un 89° in curva: plausibile.
+- `speed` assente in 5 punti su 13 in marcia anche con precisione 13-20 m (es.
+  30 km/h calcolati alle 10:48:35): lo stato è stato giusto lo stesso grazie
+  alla regola della distanza. Deciso di **non** riempire `Velocita_kmh` con la
+  stima calcolata (campo ambiguo).
+- Nessun falso "fermo" (≥ 15 km/h calcolati con precisione ≤ 30 m), nessun
+  falso "in movimento" (≤ 2 km/h senza velocità app), nessuna direzione su
+  mezzo fermo.
+- Limite noto: a 5-10 km/h con soste lo stato può alternarsi tra un invio e
+  l'altro (ogni invio è valutato da solo); in posizioni da rete (300-400 m)
+  senza `speed` un mezzo in marcia risulta ancora "fermo".
+
+**Decisione di Massi:** tenere semplice. Servono posizione e fermo/in movimento
+per la grafica; velocità, direzione e batteria sono extra da usare
+eventualmente nei popup, che definirà lui.
+
+**Intervallo di invio lasciato a 30 s.** Valutato di scendere a 15 s in
+Traccar Client (solo in marcia; da fermo resta 60): il segnaposto si
+aggiornerebbe più spesso, ma servirebbe anche l'intervallo di aggiornamento
+del layer nella webmap, e la regola di ripiego dei 50 m (quando manca `speed`)
+darebbe "fermo" fino a ~12 km/h invece di ~6. Massi: "non è fondamentale il
+real-time", resta 30 s.
+
 ## 10/12/2026 — Telefoni ALFA1 e ALFA2 su app Traccar, vecchi punti Telegram rimossi
 
 Iniziata la sera del 09/12 e finita dopo mezzanotte. Collegati i due telefoni
