@@ -140,7 +140,7 @@ tempo su Render (`https://vvf-pt-localizzazione-square.onrender.com`).
 | LiveUntil | Text | Da `live_period` Telegram; vuoto per le app |
 | Status | Text | Sempre "live" |
 | Moving_status | Text | "in movimento" / "fermo". App: `speed` ≥ 5 km/h se c'è (Traccar la manda solo in marcia con GPS), altrimenti distanza > max(50 m, 2× `Precisione_m`). Telegram: distanza > max(15 m, 2× `Precisione_m`) |
-| Direzione | Double | Gradi 0-360, scritta solo se arriva; per le app svuotata quando "fermo" |
+| Direzione | Double | Gradi 0-360, scritta solo se arriva; per le app solo quella dell'ultimo invio e solo in movimento, altrimenti vuota |
 | Precisione_m | Double | Raggio di incertezza GPS in metri |
 | Latitudine / Longitudine | Double | Duplicate di `geometry`, comode per export |
 | Velocita_kmh | Integer | Velocità del GPS (solo app: `speed` in nodi × 1,852); vuota se l'app non la manda |

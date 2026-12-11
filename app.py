@@ -137,10 +137,10 @@ def upsert_position(operator_id: str, operator_name: str, lat: float, lon: float
     }
     if live_until_ms:
         attributes["LiveUntil"] = live_until_ms
-    if da_app and moving_status == "fermo":
-        # Da fermo la direzione non ha senso: la svuotiamo invece di lasciare
-        # sul layer l'ultima ricevuta in marcia
-        attributes["Direzione"] = None
+    if da_app:
+        # Solo la direzione appena ricevuta, e solo in movimento: senza
+        # `bearing` (o da fermo) il campo si svuota, mai un valore vecchio
+        attributes["Direzione"] = heading if moving_status == "in movimento" else None
     elif heading is not None:
         attributes["Direzione"] = heading
     if da_app:
