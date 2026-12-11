@@ -84,7 +84,14 @@ def _numero(valore):
 NODI_IN_KMH = 1.852
 
 
-def _normalizza(lat, lon, precisione, direzione, velocita_kmh=None):
+def _batteria(valore):
+    """Percentuale di batteria 0-100 come intero, None se assente o assurda."""
+    n = _numero(valore)
+    return round(n) if n is not None and 0 <= n <= 100 else None
+
+
+def _normalizza(lat, lon, precisione, direzione, velocita_kmh=None,
+                batteria_pct=None, in_carica=None):
     lat, lon = _numero(lat), _numero(lon)
     if lat is None or lon is None:
         raise ValueError("coordinate mancanti o non numeriche")
@@ -100,7 +107,8 @@ def _normalizza(lat, lon, precisione, direzione, velocita_kmh=None):
     if velocita_kmh is not None and velocita_kmh < 0:
         velocita_kmh = None
     return {"lat": lat, "lon": lon, "precisione": precisione, "direzione": direzione,
-            "velocita_kmh": velocita_kmh}
+            "velocita_kmh": velocita_kmh, "batteria_pct": _batteria(batteria_pct),
+            "in_carica": in_carica}
 
 
 def da_osmand(parametri) -> dict:
@@ -110,9 +118,13 @@ def da_osmand(parametri) -> dict:
     da fermo o con posizione da rete l'app li omette (verificato 11/12/2026).
     """
     nodi = _numero(parametri.get("speed"))
+    # `batt` = percentuale, `charge` = "true"/"false" (telefono sotto carica)
+    carica = str(parametri.get("charge", "")).strip().lower()
+    in_carica = True if carica in ("true", "1") else False if carica in ("false", "0") else None
     return _normalizza(parametri.get("lat"), parametri.get("lon"),
                        parametri.get("accuracy"), parametri.get("bearing"),
-                       nodi * NODI_IN_KMH if nodi is not None else None)
+                       nodi * NODI_IN_KMH if nodi is not None else None,
+                       parametri.get("batt"), in_carica)
 
 
 def da_owntracks(corpo: dict) -> dict | None:
@@ -122,6 +134,10 @@ def da_owntracks(corpo: dict) -> dict | None:
     """
     if corpo.get("_type") != "location":
         return None
-    # OwnTracks: `vel` è già in km/h
+    # OwnTracks: `vel` è già in km/h; `bs` stato batteria (2 = in carica,
+    # 3 = carica completa e collegato, 1 = scollegato, 0 = sconosciuto)
+    stato = corpo.get("bs")
+    in_carica = True if stato in (2, 3) else False if stato == 1 else None
     return _normalizza(corpo.get("lat"), corpo.get("lon"),
-                       corpo.get("acc"), corpo.get("cog"), _numero(corpo.get("vel")))
+                       corpo.get("acc"), corpo.get("cog"), _numero(corpo.get("vel")),
+                       corpo.get("batt"), in_carica)

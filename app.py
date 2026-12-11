@@ -79,7 +79,7 @@ def distanza_metri(lat1, lon1, lat2, lon2):
 
 def upsert_position(operator_id: str, operator_name: str, lat: float, lon: float,
                      live_period=None, heading=None, horizontal_accuracy=None,
-                     da_app=False, velocita_kmh=None):
+                     da_app=False, velocita_kmh=None, batteria_pct=None, in_carica=None):
     """
     Crea o aggiorna la posizione dell'operatore sul Feature Layer.
 
@@ -145,6 +145,12 @@ def upsert_position(operator_id: str, operator_name: str, lat: float, lon: float
         attributes["Direzione"] = heading
     if horizontal_accuracy is not None:
         attributes["Precisione_m"] = horizontal_accuracy
+    # Batteria del telefono (solo app). Se i campi non esistono sul layer,
+    # ArcGIS scarta questi attributi in silenzio: nessun errore.
+    if batteria_pct is not None:
+        attributes["Batteria_pct"] = batteria_pct
+    if in_carica is not None:
+        attributes["In_carica"] = "sì" if in_carica else "no"
 
     geometry = {"x": lon, "y": lat, "spatialReference": {"wkid": 4326}}
 
@@ -287,7 +293,8 @@ def posizione():
         upsert_position(posizione_app.id_operatore(nome), nome, dati["lat"], dati["lon"],
                          heading=dati["direzione"],
                          horizontal_accuracy=dati["precisione"],
-                         da_app=True, velocita_kmh=dati["velocita_kmh"])
+                         da_app=True, velocita_kmh=dati["velocita_kmh"],
+                         batteria_pct=dati["batteria_pct"], in_carica=dati["in_carica"])
     except Exception:
         log.exception("Errore scrivendo su ArcGIS (app %s)", nome)
         return jsonify({"ok": False}), 500
