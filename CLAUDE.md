@@ -143,6 +143,7 @@ tempo su Render (`https://vvf-pt-localizzazione-square.onrender.com`).
 | Direzione | Double | Gradi 0-360, scritta solo se arriva; per le app svuotata quando "fermo" |
 | Precisione_m | Double | Raggio di incertezza GPS in metri |
 | Latitudine / Longitudine | Double | Duplicate di `geometry`, comode per export |
+| Velocita_kmh | Integer | Velocità del GPS (solo app: `speed` in nodi × 1,852); vuota se l'app non la manda |
 | Batteria_pct | Integer | Batteria del telefono 0-100 (solo app: `batt`); vuoto per Telegram |
 | In_carica | Text | "sì" / "no" (solo app: `charge` Traccar, `bs` OwnTracks) |
 

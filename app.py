@@ -143,6 +143,11 @@ def upsert_position(operator_id: str, operator_name: str, lat: float, lon: float
         attributes["Direzione"] = None
     elif heading is not None:
         attributes["Direzione"] = heading
+    if da_app:
+        # Velocità misurata dal telefono, in km/h. Senza `speed` (da fermo o
+        # senza fix GPS) si svuota: meglio un campo vuoto che la velocità
+        # dell'ultima marcia rimasta sul punto di un mezzo ormai fermo.
+        attributes["Velocita_kmh"] = round(velocita_kmh) if velocita_kmh is not None else None
     if horizontal_accuracy is not None:
         attributes["Precisione_m"] = horizontal_accuracy
     # Batteria del telefono (solo app). Se i campi non esistono sul layer,
