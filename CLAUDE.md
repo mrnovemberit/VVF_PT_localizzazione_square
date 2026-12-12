@@ -142,6 +142,7 @@ tempo su Render (`https://vvf-pt-localizzazione-square.onrender.com`).
 | Velocita_kmh | Integer | Velocità del GPS (solo app: `speed` in nodi × 1,852); vuota se l'app non la manda |
 | Batteria_pct | Integer | Batteria del telefono 0-100 (solo app: `batt`); vuoto per Telegram |
 | In_carica | Text | "sì" / "no" (solo app: `charge` Traccar, `bs` OwnTracks) |
+| Stato_intervento | Text | `A` / `P` / vuoto: stato (`Stato_oracle`) dell'intervento in corso che ha la squadra in `Squadre_mezzi` ("ALFA 1" = `OperatorName` "ALFA1"; P vince su A). Lo scrive `app.py` a ogni posizione se c'è `ARCGIS_INTERVENTI_LAYER_URL` su Render (`stato_squadre.py`, lettura riusata 20 s); lettura fallita = campo invariato. Colora l'elenco squadre della dashboard |
 
 URL REST del layer (indice `/0` incluso, importante):
 ```

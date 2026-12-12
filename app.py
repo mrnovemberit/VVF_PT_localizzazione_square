@@ -13,6 +13,7 @@ from flask import Flask, request, jsonify
 
 from arcgis_client import query_features, apply_edits
 import posizione_app
+import stato_squadre
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("bridge")
@@ -46,6 +47,17 @@ TOKEN_DISPOSITIVI = posizione_app.carica_token(os.environ.get("DEVICE_TOKENS", "
 # l'app la manda; altrimenti uno spostamento oltre questa distanza minima (m)
 SOGLIA_VELOCITA_KMH = 5.0
 SOGLIA_DISTANZA_APP_M = 50.0
+
+# Layer degli interventi (lo stesso che scrive sync_interventi in sala
+# operativa), solo in lettura: da lì lo stato dell'intervento su cui si trova
+# la squadra, scritto in `Stato_intervento` per colorarla in dashboard.
+# Facoltativo: se non impostato il campo non si tocca.
+ARCGIS_INTERVENTI_LAYER_URL = os.environ.get("ARCGIS_INTERVENTI_LAYER_URL", "").rstrip("/")
+STATO_SQUADRE = stato_squadre.StatoSquadre(
+    lambda: query_features(ARCGIS_INTERVENTI_LAYER_URL,
+                           where=stato_squadre.where_interventi(),
+                           out_fields=stato_squadre.CAMPI_INTERVENTI)
+) if ARCGIS_INTERVENTI_LAYER_URL else None
 
 
 # ---------------------------------------------------------------------------
@@ -156,6 +168,14 @@ def upsert_position(operator_id: str, operator_name: str, lat: float, lon: float
         attributes["Batteria_pct"] = batteria_pct
     if in_carica is not None:
         attributes["In_carica"] = "sì" if in_carica else "no"
+    if STATO_SQUADRE is not None:
+        # "A" assegnato, "P" sul posto, vuoto se la squadra non è su un
+        # intervento. Se la lettura degli interventi fallisce il campo resta
+        # com'era (None = non scriverlo).
+        stato = STATO_SQUADRE.stato(operator_name)
+        if stato is not None:
+            attributes["Stato_intervento"] = stato or None
+            log.info("Operatore %s: stato intervento %s", operator_id, stato or "-")
 
     geometry = {"x": lon, "y": lat, "spatialReference": {"wkid": 4326}}
 
