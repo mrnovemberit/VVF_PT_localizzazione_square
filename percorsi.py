@@ -1,11 +1,13 @@
 """
 Percorsi stradali dalla sede del comando alle partenze "in viaggio".
 
-Per ogni riga squadra+mezzo di un intervento che ha ORA_USCITA ma non ancora
-ORA_ARRIVO né ORA_PARTENZA_LUOGO (vedi parser_xml.leggi_interventi,
-parametro partenze_out) si calcola il percorso stradale dalla sede della
-squadra al luogo dell'intervento e lo si scrive su un layer a linee. Quando il
-mezzo arriva il percorso sparisce da solo, col normale riallineamento.
+Le partenze sono le righe squadra+mezzo di un intervento che hanno
+ORA_USCITA ma non ancora ORA_ARRIVO né ORA_PARTENZA_LUOGO (vedi
+parser_xml.leggi_interventi, parametro partenze_out). Si raggruppano per
+squadra: i mezzi di una squadra viaggiano in convoglio, quindi un solo
+percorso per squadra e intervento, dalla sede al luogo, scritto su un layer a
+linee. Il percorso resta finché almeno un mezzo della squadra è in viaggio e
+sparisce da solo, col normale riallineamento, quando sono arrivati tutti.
 
 Il calcolo usa OSRM (profilo auto, dati OpenStreetMap). Di default il server
 pubblico di dimostrazione: va bene per provare, non per l'esercizio (nessuna
@@ -72,6 +74,36 @@ def sede_di(squadra_mezzo):
     return sigla if sigla in SEDI else None
 
 
+def squadra_di(squadra_mezzo):
+    """'SIERRA 1+APS 150' -> 'SIERRA 1' (la parte prima del '+')."""
+    return (squadra_mezzo or "").partition("+")[0].strip()
+
+
+def raggruppa_per_squadra(partenze):
+    """
+    Una voce per (intervento, squadra) dalle partenze dei singoli mezzi.
+
+    "squadra_mezzo" diventa "SQUADRA; MEZZO1 + MEZZO2" (lo stesso formato di
+    Squadre_mezzi degli interventi), con i soli mezzi ancora in viaggio;
+    "ora_uscita" è la prima uscita della squadra. Ordine di prima comparsa.
+    """
+    gruppi = {}
+    for p in partenze:
+        squadra = squadra_di(p["squadra_mezzo"])
+        g = gruppi.get((p["chiave"], squadra))
+        if g is None:
+            g = gruppi[(p["chiave"], squadra)] = dict(p, squadra=squadra, mezzi=[])
+        mezzo = (p["squadra_mezzo"] or "").partition("+")[2].strip()
+        if mezzo and mezzo not in g["mezzi"]:
+            g["mezzi"].append(mezzo)
+        uscite = [u for u in (g.get("ora_uscita"), p.get("ora_uscita")) if u is not None]
+        g["ora_uscita"] = min(uscite) if uscite else None
+    for g in gruppi.values():
+        g["squadra_mezzo"] = "{}; {}".format(g["squadra"], " + ".join(g["mezzi"])) \
+            if g["mezzi"] else g["squadra"]
+    return list(gruppi.values())
+
+
 def calcola_percorso(sede, lat, lon):
     """
     Percorso stradale dalla sede al punto (lat, lon).
@@ -136,8 +168,9 @@ def costruisci_percorsi(partenze, cache, adesso_ms, calcola=None, max_calcoli=MA
     Trasforma le partenze in viaggio nelle feature del layer dei percorsi.
 
     Restituisce (feature, da_conservare, incompleto):
-    - feature: una per partenza, con geometria a linea;
-    - da_conservare: Chiave_percorso delle partenze valide il cui percorso non
+    - feature: una per squadra in viaggio (vedi raggruppa_per_squadra), con
+      geometria a linea; Chiave_percorso = "<Chiave>|<SQUADRA>";
+    - da_conservare: Chiave_percorso delle squadre valide il cui percorso non
       si è potuto calcolare adesso (errore di rete, o oltre il limite per
       ciclo): il riallineamento non deve cancellarne uno già presente;
     - incompleto: True se resta qualcosa da riprovare al prossimo ciclo.
@@ -155,15 +188,15 @@ def costruisci_percorsi(partenze, cache, adesso_ms, calcola=None, max_calcoli=MA
     incompleto = False
     calcoli = 0
 
-    for p in partenze:
+    for p in raggruppa_per_squadra(partenze):
         if p["stimata"] or p["lat"] is None or p["lon"] is None:
             continue
-        sede = sede_di(p["squadra_mezzo"])
+        sede = sede_di(p["squadra"])
         if sede is None:
             log.info("Squadra '%s' senza sede nota, nessun percorso", p["squadra_mezzo"])
             continue
 
-        chiave_percorso = "{}|{}".format(p["chiave"], p["squadra_mezzo"])
+        chiave_percorso = "{}|{}".format(p["chiave"], p["squadra"])
         k = _chiave_cache(sede, p["lat"], p["lon"])
 
         voce = cache.get(k)

@@ -123,7 +123,7 @@ verifica("SIERRA1+X -> SIERRA (numero attaccato)", percorsi.sede_di("SIERRA1+X")
 verifica("ZULU 1+X -> sede sconosciuta", percorsi.sede_di("ZULU 1+X"), None)
 verifica("squadra vuota -> None", percorsi.sede_di(None), None)
 
-print("\n--- 1. Un percorso per ogni partenza in viaggio ---")
+print("\n--- 1. Un percorso per ogni squadra in viaggio ---")
 scrivi([
     riga("9101 /1", "ALFA 1+APS"),                                   # in viaggio
     riga("9101 /2", "MIKE 3+APS", uscita="10:06"),                   # in viaggio, altra sede
@@ -134,7 +134,7 @@ scrivi([
 ])
 ciclo(forza=True)
 verifica("solo le due partenze in viaggio su posizione esatta e sede nota",
-         chiavi_percorsi(), [f"I-9101-{D}|ALFA 1+APS", f"I-9101-{D}|MIKE 3+APS"])
+         chiavi_percorsi(), [f"I-9101-{D}|ALFA 1", f"I-9101-{D}|MIKE 3"])
 a = next(a for a in _store(PERCORSI).values() if a["Sede"] == "ALFA")
 verifica("durata e distanza scritte", (a["Durata_min"], a["Distanza_km"]), (20.0, 15.0))
 verifica("geometria a linea in WGS84", sorted(a["_geom"]), ["paths", "spatialReference"])
@@ -153,19 +153,36 @@ scrivi([
     riga("9101 /2", "MIKE 3+APS", uscita="10:06"),
 ])
 ciclo(forza=True)
-verifica("resta solo MIKE", chiavi_percorsi(), [f"I-9101-{D}|MIKE 3+APS"])
+verifica("resta solo MIKE", chiavi_percorsi(), [f"I-9101-{D}|MIKE 3"])
 
-print("\n--- 4. Due mezzi della stessa sede: due feature, una sola chiamata a OSRM ---")
+print("\n--- 4. Squadra con due mezzi in convoglio: un percorso solo, una chiamata a OSRM ---")
 scrivi([
     riga("9201 /1", "DELTA 1+APS MAN", xy=("10,7", "43,95")),
-    riga("9201 /2", "DELTA 1+CA BOSCHI_3", xy=("10,7", "43,95")),
+    riga("9201 /2", "DELTA 1+CA BOSCHI_3", uscita="10:07", xy=("10,7", "43,95")),
     riga("9201 /3", "DELTA 1+APS MAN", xy=("10,7", "43,95")),  # riga ripetuta (sotto-invio): non raddoppia
+    riga("9201 /4", "DELTA 2+AS", xy=("10,7", "43,95")),        # altra squadra, stessa sede
 ])
 n = len(chiamate_osrm)
 ciclo(forza=True)
-verifica("due percorsi (uno per mezzo)",
-         chiavi_percorsi(), [f"I-9201-{D}|DELTA 1+APS MAN", f"I-9201-{D}|DELTA 1+CA BOSCHI_3"])
+verifica("un percorso per squadra, non per mezzo",
+         chiavi_percorsi(), [f"I-9201-{D}|DELTA 1", f"I-9201-{D}|DELTA 2"])
+d1 = next(a for a in _store(PERCORSI).values() if a["Chiave_percorso"].endswith("DELTA 1"))
+verifica("Squadra_mezzo con tutti i mezzi della squadra",
+         d1["Squadra_mezzo"], "DELTA 1; APS MAN + CA BOSCHI_3")
+uscita_squadra = d1["Ora_uscita"]
 verifica("una sola chiamata a OSRM per la coppia sede-destinazione", len(chiamate_osrm) - n, 1)
+
+print("\n--- 4b. Arriva un mezzo su due: il percorso resta con l'altro ---")
+scrivi([
+    riga("9201 /1", "DELTA 1+APS MAN", arrivo="10:20", xy=("10,7", "43,95")),
+    riga("9201 /2", "DELTA 1+CA BOSCHI_3", uscita="10:07", xy=("10,7", "43,95")),
+])
+ciclo(forza=True)
+verifica("resta il percorso della squadra", chiavi_percorsi(), [f"I-9201-{D}|DELTA 1"])
+d1 = next(iter(_store(PERCORSI).values()))
+verifica("solo il mezzo ancora in viaggio", d1["Squadra_mezzo"], "DELTA 1; CA BOSCHI_3")
+verifica("prima l'uscita era quella del primo mezzo (10:05 < 10:07)",
+         uscita_squadra is not None and uscita_squadra < d1["Ora_uscita"], True)
 
 print("\n--- 5. Nessuno più in viaggio: i percorsi spariscono (anche con elenco vuoto) ---")
 scrivi([riga("9201 /1", "DELTA 1+APS MAN", arrivo="10:30", xy=("10,7", "43,95"))])
@@ -183,7 +200,7 @@ osrm_attivo[0] = True
 n = len(chiamate_osrm)
 ciclo()  # file NON cambiato, forza=False: deve riprovare comunque
 verifica("OSRM torna su: al ciclo dopo il percorso compare anche a file invariato",
-         chiavi_percorsi(), [f"I-9301-{D}|ALFA 1+APS"])
+         chiavi_percorsi(), [f"I-9301-{D}|ALFA 1"])
 n2 = len(chiamate_osrm)
 ciclo()
 verifica("poi basta: file invariato e niente da riprovare, nessuna chiamata", len(chiamate_osrm), n2)
@@ -193,7 +210,7 @@ percorsi_cache = sync._stato["percorsi_cache"]
 percorsi_cache.clear()          # come dopo un riavvio del processo
 osrm_attivo[0] = False
 ciclo(forza=True)
-verifica("il percorso esistente resta", chiavi_percorsi(), [f"I-9301-{D}|ALFA 1+APS"])
+verifica("il percorso esistente resta", chiavi_percorsi(), [f"I-9301-{D}|ALFA 1"])
 osrm_attivo[0] = True
 
 print("\n--- 8. Limite di calcoli per ciclo ---")

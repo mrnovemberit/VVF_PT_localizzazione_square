@@ -53,7 +53,7 @@ Software Oracle --2 XML rigenerati ad ogni modifica--> sync_interventi.py (polli
 - **`LAYER_INTERVENTI.md`**: creazione layer, campi, configurazione e
   installazione sul PC del comando (anche il layer dei percorsi, sez. 8).
 - **Percorsi stradali** (facoltativi, `ARCGIS_PERCORSI_LAYER_URL`): linee
-  `Percorsi_interventi_PT`, un percorso OSRM per partenza dalla sede (prima
+  `Percorsi_interventi_PT`, un percorso OSRM per squadra in viaggio dalla sede (prima
   parola della squadra, `SEDI` in `percorsi.py`). Mai con `Posizione_stimata`.
 - **Possibili interruzioni** (facoltative, `ARCGIS_INTERRUZIONI_LAYER_URL` +
   `ARCGIS_ORDINANZE_LAYER_URL`): punti `Interruzioni_percorsi_PT` dove un
@@ -120,8 +120,9 @@ tempo su Render (`https://vvf-pt-localizzazione-square.onrender.com`).
   le prove). **`.exe` unico** invece di script + `.env` + venv: credenziali
   incorporate solo in build, token di scrittura su un solo layer, macchina
   fisicamente controllata.
-- **Percorso per partenza (squadra+mezzo), non per intervento**
-  (05/12/2026): ogni mezzo perde il suo percorso all'arrivo; un errore OSRM
+- **Percorso per squadra, non per mezzo né per intervento** (12/12/2026,
+  prima per mezzo): i mezzi viaggiano in convoglio; resta finché almeno un
+  mezzo è in viaggio, e un'interruzione non si raddoppia; un errore OSRM
   non blocca il riallineamento. **OSRM pubblico accettato** (06/12/2026):
   passano solo coordinate; se serve, `OSRM_URL`.
 

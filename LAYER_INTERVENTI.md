@@ -252,9 +252,11 @@ qualcosa va storto in un ciclo, riprova al successivo senza toccare il layer.
 ## 8. Layer dei percorsi `Percorsi_interventi_PT` (facoltativo)
 
 Mostra sulla mappa il percorso stradale dalla sede della squadra al luogo
-dell'intervento, **per ogni partenza in viaggio** (riga squadra+mezzo con
-`ORA_USCITA` ma senza `ORA_ARRIVO` né `ORA_PARTENZA_LUOGO`). Quando il mezzo
-arriva, il suo percorso sparisce da solo. Non viene calcolato per gli
+dell'intervento, **uno per ogni squadra in viaggio** (righe squadra+mezzo
+con `ORA_USCITA` ma senza `ORA_ARRIVO` né `ORA_PARTENZA_LUOGO`, raggruppate
+per squadra: i mezzi viaggiano in convoglio). Il percorso resta finché almeno
+un mezzo della squadra è in viaggio e sparisce da solo quando sono arrivati
+tutti (fino al 12/12/2026 era uno per mezzo). Non viene calcolato per gli
 interventi con `Posizione_stimata` né per squadre di sede sconosciuta.
 
 La sede si ricava dalla prima parola del nome della squadra: `ALFA` (Pistoia),
@@ -274,13 +276,13 @@ Contenuti → Nuovo elemento → **Feature Layer** → *Definisci il tuo layer*.
 
 | Campo | Tipo | Lunghezza | Contenuto |
 |---|---|---|---|
-| `Chiave_percorso` | Stringa | 100 | `<Chiave dell'intervento>\|<SQUADRA+MEZZO>`: chiave di riallineamento |
+| `Chiave_percorso` | Stringa | 100 | `<Chiave dell'intervento>\|<SQUADRA>` (es. `I-5027-12122026\|SIERRA 1`): chiave di riallineamento |
 | `Chiave` | Stringa | 50 | Chiave dell'intervento (stessa del layer principale) |
 | `Sede` | Stringa | 10 | `ALFA` / `MIKE` / `DELTA` / `SIERRA`: per colorare i percorsi |
-| `Squadra_mezzo` | Stringa | 100 | Es. `DELTA 1+APS MAN` |
+| `Squadra_mezzo` | Stringa | 100 | Squadra e mezzi ancora in viaggio, es. `DELTA 1; APS MAN + CA BOSCHI_3` |
 | `Durata_min` | Numero decimale | | Stima in minuti, senza traffico |
 | `Distanza_km` | Numero decimale | | |
-| `Ora_uscita` | Data | | Uscita del mezzo |
+| `Ora_uscita` | Data | | Prima uscita fra i mezzi della squadra |
 | `Ultimo_agg` | Data | | Ultima scrittura dello script |
 
 **Attivazione**: aggiungere in `.env.charlie` (o `.env`) l'URL REST del layer,
