@@ -48,13 +48,13 @@ Software Oracle --2 XML rigenerati ad ogni modifica--> sync_interventi.py (polli
   `sync_interventi.py` (ciclo e riallineamento), `arcgis_client.py` (rete),
   `percorsi.py`, `verifica_campi.py`. `costruisci_exe.py` compila il
   `sync_interventi.exe` autosufficiente (credenziali di `.env.charlie`
-  incorporate) che si installa in sala operativa.
+  incorporate) per la sala operativa: Attività pianificata
+  `Sync_interventi_arcgis`, solo HTTPS in uscita.
 - **`LAYER_INTERVENTI.md`**: creazione layer, campi, configurazione e
   installazione sul PC del comando (anche il layer dei percorsi, sez. 8).
-- **Percorsi stradali** (facoltativi, `ARCGIS_PERCORSI_LAYER_URL`): layer a
-  linee `Percorsi_interventi_PT`, un percorso OSRM per partenza dalla sede
-  (prima parola della squadra: ALFA=Pistoia, MIKE=Montecatini, DELTA=Pescia,
-  SIERRA=San Marcello, `SEDI` in `percorsi.py`). Mai con `Posizione_stimata`.
+- **Percorsi stradali** (facoltativi, `ARCGIS_PERCORSI_LAYER_URL`): linee
+  `Percorsi_interventi_PT`, un percorso OSRM per partenza dalla sede (prima
+  parola della squadra, `SEDI` in `percorsi.py`). Mai con `Posizione_stimata`.
 - **Possibili interruzioni** (facoltative, `ARCGIS_INTERRUZIONI_LAYER_URL` +
   `ARCGIS_ORDINANZE_LAYER_URL`): punti `Interruzioni_percorsi_PT` dove un
   percorso corre su un'"Interruzione totale" di `ORDINANZE_STRADE/1`. Regole
@@ -68,18 +68,17 @@ tempo su Render (`https://vvf-pt-localizzazione-square.onrender.com`).
 ### Flusso 1 — posizioni
 
 - [ ] **Un turno intero in servizio** con `ALFA1` e `ALFA2` (batteria,
-      copertura); Telegram resta come ripiego. Poi sostituire le righe
-      Telegram vecchie (Funzionario di Guardia, Mike 1, SIERRA 1) con app e
-      token (ogni modifica a `DEVICE_TOKENS` riavvia Render). `TEST1` resta.
+      copertura), poi sostituire le righe Telegram vecchie con app e token
+      (ogni modifica a `DEVICE_TOKENS` riavvia Render; `TEST1` resta).
       Informativa agli operatori (dati personali)
 - [ ] Cold start di Render con aggiornamenti ogni 30 s; renderer "Valori
       unici" su `Moving_status` nella webmap
 
 ### Flusso 2 — interventi da XML Oracle
 
-- [ ] `sync_interventi.exe` su un solo PC di sala operativa (08/09/2026, in
-      osservazione): verificare che l'Attività pianificata riparta dopo un
-      riavvio; secondo PC (ridondanza) rimandato
+- [ ] **Verificare un avviso di interruzione vero**: con un intervento reale
+      il cui percorso corre su una chiusura totale deve comparire il punto
+      (exe nuovo in sala dal 12/12). Secondo PC (ridondanza) rimandato
 - [ ] Testare il passaggio di `Note` da chiamata a intervento (promozione
       notturna di Oracle)
 - [ ] Vestizione **webmap**: valori unici su `Stato_oracle` (`sospeso` da
@@ -88,20 +87,20 @@ tempo su Render (`https://vvf-pt-localizzazione-square.onrender.com`).
 
 ### Completato
 
+- **Interruzioni sui percorsi e squadre colorate per stato** il 12/12/2026: exe
+  in sala, 13 chiusure candidate; `Stato_intervento` da Render, visto col 5025. Dettagli nel diario.
 - **Stato fermo/in movimento dalla velocità dell'app** l'11/12/2026: verificato
   in servizio, campi `Velocita_kmh`, `Batteria_pct`, `In_carica`. Dettagli nel diario.
 - **ALFA1 e ALFA2 su app Traccar** il 10/12/2026: due Samsung A33 5G, vecchi
   punti Telegram rimossi; da fermo gap mediano ~105 s, nessuno stop.
 - **Endpoint `/posizione`** il 08/12/2026: token per telefono, prova con un
   Redmi (un'ora a schermo spento, gap mediano 32 s; Telegram: 7-15 min).
-- **Percorsi stradali sede→intervento** il 05/12/2026; exe in sala operativa
-  dal 06/12, visto funzionare con un intervento vero (`.env.charlie`).
 
 ## Decisioni prese (e perché)
 
 - **Niente database esterno** per la mappa operatore→feature: si interroga
-  ArcGIS ad ogni update (il filesystem di Render free non sopravvive ai
-  riavvii). Pulizia "scaduti" via filtro webmap su `Data_ora`, non un cron.
+  ArcGIS ad ogni update (Render free perde il disco ai riavvii). Pulizia
+  "scaduti" via filtro webmap su `Data_ora`, non un cron.
   Render free accettato nonostante il cold start (30-60 s). Nomi campo:
   `Data_ora`, non `Timestamp` (riservato).
 - **App Android dedicata invece di Telegram** (08/12/2026, rivede la decisione
@@ -142,7 +141,7 @@ tempo su Render (`https://vvf-pt-localizzazione-square.onrender.com`).
 | Velocita_kmh | Integer | Velocità del GPS (solo app: `speed` in nodi × 1,852); vuota se l'app non la manda |
 | Batteria_pct | Integer | Batteria del telefono 0-100 (solo app: `batt`); vuoto per Telegram |
 | In_carica | Text | "sì" / "no" (solo app: `charge` Traccar, `bs` OwnTracks) |
-| Stato_intervento | Text | `A` / `P` / vuoto: stato (`Stato_oracle`) dell'intervento in corso che ha la squadra in `Squadre_mezzi` ("ALFA 1" = `OperatorName` "ALFA1"; P vince su A). Lo scrive `app.py` a ogni posizione se c'è `ARCGIS_INTERVENTI_LAYER_URL` su Render (`stato_squadre.py`, lettura riusata 20 s); lettura fallita = campo invariato. Colora l'elenco squadre della dashboard |
+| Stato_intervento | Text | `A` / `P` / vuoto: `Stato_oracle` dell'intervento in corso con la squadra in `Squadre_mezzi` ("ALFA 1" = "ALFA1"). Lo scrive `app.py` (`stato_squadre.py`) se c'è `ARCGIS_INTERVENTI_LAYER_URL` su Render, mai l'exe. Colora l'elenco squadre |
 
 URL REST del layer (indice `/0` incluso, importante):
 ```
@@ -167,8 +166,6 @@ coordinate). Dati personali degli XML (`RICHIEDENTE`, `TELE_NUMERO`, `NOME`,
   `ngrok` (Telegram) o richieste dirette (`/posizione`)
 - Repository privato `https://github.com/mrnovemberit/VVF_PT_localizzazione_square`
   (questo file contiene l'URL reale del layer)
-- `sync_interventi.py` gira sul PC del comando (Attività pianificata di
-  Windows), non su Render: solo HTTPS in uscita
 
 ## Link Notion
 

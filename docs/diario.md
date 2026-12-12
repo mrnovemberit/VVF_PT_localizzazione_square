@@ -1,5 +1,91 @@
 # Diario di sessione
 
+## 12/12/2026 — Interruzioni sui percorsi in servizio e squadre colorate per stato
+
+Lavoro dal 09/12 (progettazione) al 12/12 (installazione in sala). Resta da
+vedere un avviso vero su un intervento reale.
+
+**Progettazione e dati (09-10/12)**
+
+- Sorgente: servizio `ORDINANZE_STRADE` (stessa org): `/0` punti (232), `/1`
+  linee (5040), `/2` poligoni (462), con nomi di campo diversi fra i layer. Si
+  parte da `/1` con `Tipologia_Interruzione = 'Interruzione totale'`; punti e
+  aree dopo (frane e crolli sono disegnati come linee). I campi personali
+  (`Nominativo_Responsabile`, `telresp`, `Recapiti`) non si scaricano. Il
+  layer è in 3857, le date sono inserite come mezzanotte locale.
+- Problemi nei dati: chiusure aperte vecchissime (es. raccordo autostradale
+  dal 2022), 134 record con Fine < Inizio, e 270 linee su 276 senza Inizio sono
+  bozze vuote (la tipologia ha "Interruzione totale" come default).
+- Regole decise con Massi:
+  - senza Fine e con `EditDate` oltre 30 giorni → ignorata (per tenere viva
+    una frana basta modificarla);
+  - senza Inizio → ignorata. Cambiata dopo la prova sui dati veri: prima
+    uscivano 129 punti su 38 percorsi, dopo 4, tutti sulla 5773 (via
+    Montalbano);
+  - Fine a mezzanotte = fine di quella giornata;
+  - contatto solo se lo **sviluppo lungo la chiusura** dei campioni del
+    percorso (ogni 5 m) entro 25 m è ≥ min(30 m, metà chiusura). Un incrocio
+    perpendicolare vale ~0: misurati 0-19 m di sviluppo a 13-18 m di distanza
+    sugli incroci, 78 m a ~1 m su un tratto percorso davvero. Il punto va dove
+    il percorso entra; si segnano tutti i contatti;
+  - ordinanze riscaricate ogni 15 min (riprova dopo 60 s se falliscono, tenendo
+    l'ultima copia buona): le programmate arrivano una volta al giorno, frane e
+    crolli vanno visti subito.
+- Stima su 80 percorsi OSRM (4 sedi × 20 comuni): 17 con un avviso, contro 60
+  senza le regole.
+
+**Codice (`7b5eb59`)**
+
+- `interruzioni.py` senza rete (where, date, geometria in un piano locale,
+  impronta); `elabora_interruzioni` in `sync_interventi.py` a fine di ogni
+  ciclo: riallinea `Interruzioni_percorsi_PT` (`guardia=False`, `conserva` dei
+  percorsi non ricalcolati) e scrive solo se l'impronta cambia.
+  `arcgis_client.query_linee`, `costruisci_standalone/exe`, `verifica_campi`
+  (generico `verifica_layer_accessorio`), `LAYER_INTERVENTI.md` sez. 9,
+  `prova_interruzioni.py`.
+- Layer a punti con **un solo campo**, `Chiave_punto` =
+  `<Chiave_percorso>|<OBJECTID chiusura>|<n>`: il resto è già sulla mappa
+  (scelta di Massi). Evitato un conflitto di nomi (`_testo`) con `parser_xml`
+  nel file unico dell'exe.
+- Prove: `prova_interruzioni`, `prova_percorsi`, `prova_riallineamento` tutte
+  OK; `verifica_campi .env.charlie` ok; exe `--once`: 17 chiusure candidate.
+
+**Dashboard (11-12/12)**
+
+- Etichetta Arcade dalla chiave: "VERIFICA INTERRUZIONE" a capo "PER ALFA1";
+  elenco "VERIFICA INTERRUZIONE PER <squadra>"; indicatore INTERRUZIONI grigio
+  a 0, arancione da 1; elenco percorsi "km · min · uscito da".
+- Prove con una partenza fittizia (ALFA 1+APS → Lamporecchio, 14,1 km, 25 min)
+  e il punto sulla 5773, messi e tolti più volte. L'exe di sala toglie il
+  percorso fittizio al primo riallineamento, come previsto.
+
+**Stato intervento sulle squadre (`aa2f1c6`)**
+
+- Richiesta: nome della squadra giallo se assegnata, verde se sul posto.
+- Prima prova: data expression Arcade in dashboard (`FeatureSetByPortalItem`
+  sui due layer). Funziona, ma l'elenco perde il clic per agganciare la
+  squadra (niente geometria). Due inciampi: `Filter` con `@soglia` sui 15
+  minuti non restituiva nulla (fuso orario), risolto con `DateDiff` nel ciclo;
+  righe ripetute, risolte deduplicando.
+- Soluzione finale: campo `Stato_intervento` (Text 10) sul layer posizioni,
+  scritto da `app.py` a ogni posizione (`stato_squadre.py`): `A`/`P`/vuoto da
+  `Squadre_mezzi` + `Stato_oracle` degli interventi in corso, "ALFA 1" =
+  "ALFA1", P vince su A, una lettura riusata per 20 s, lettura fallita = campo
+  invariato. **Su Render e non nell'exe**: ogni layer ha un solo processo che
+  lo scrive, e nessuna reinstallazione in sala. Variabile
+  `ARCGIS_INTERVENTI_LAYER_URL` (layer charlie) aggiunta su Render.
+- Verificato: `prova_stato_squadre.py` tutto ok; log Render "stato intervento
+  -"; con l'intervento vero 5025 ALFA1 verde in dashboard, clic tornato.
+
+**Installazione in sala (12/12)**
+
+- Nuovo `sync_interventi.exe` (build del 10/12) sotto l'attività
+  `Sync_interventi_arcgis`; il vecchio resta come `sync_interventi_vecchio.exe`.
+  Log 13:08: "Ordinanze aggiornate: 13 chiusure candidate", "interruzioni:
+  nessuna differenza da applicare".
+- Riavvio automatico dell'attività praticamente sistemato, salvo alcune
+  situazioni particolari (Massi).
+
 ## 11/12/2026 — Stato fermo/in movimento dalla velocità dell'app
 
 Iniziata il 10/12 mattina col turno in servizio, finita l'11/12. Primo
